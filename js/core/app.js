@@ -2,6 +2,8 @@ import { observeAuth, startInactivityTimer, aplicarPersistenciaSesion } from "..
 import { sesion } from "./sesion.js"
 import { initRouter } from "./router.js"
 import { obtenerPreferencias, asegurarCuentaEfectivoInicial } from "../../firebase/firestore.js"
+import { db } from "../../firebase/firestore.js"
+import { doc, updateDoc, serverTimestamp } from "../../firebase/firebaseClient.js"
 import { eliminarEtiquetasPrincipales } from "../repositories/EtiquetaRepositorio.js"
 import { initTemaLocal, sincronizarTemaFirestore } from "./tema.js"
 import { initPWA } from "./pwa.js"
@@ -48,6 +50,14 @@ export async function initApp() {
             // mostraría la presentación en vez del panel.
             window.location.replace("/login")
             return
+        }
+
+        // Actualizar último ingreso en Firestore
+        try {
+            const userRef = doc(db, "usuarios", user.uid)
+            await updateDoc(userRef, { ultimoIngreso: serverTimestamp() })
+        } catch (error) {
+            console.warn("[WARN] No se pudo actualizar último ingreso:", error)
         }
 
         try {

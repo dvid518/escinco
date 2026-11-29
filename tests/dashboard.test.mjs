@@ -415,6 +415,8 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     ctx.stubPlantillaPresupuestoDashboard = function (_p) { return { valores: {}, html: {} } }
     ctx.stubEnlazarListaPresupuestos = function () {}
     ctx.stubObtenerPresupuestosConProgreso = function () { return [] }
+    ctx.stubEnlazarListaMetas = function () {}
+    ctx.stubPlantillaMeta = function (_meta) { return { valores: {}, html: {} } }
     ctx.stubPreciosPorSimbolo = function () { return new Map() }
     ctx.stubDistanciaAlDisparo = function () { return null }
     ctx.stubConvertirMonto = function (val) { return val }
@@ -461,6 +463,9 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         var divisaDeMovimiento = ctx.stubDivisaDeMovimiento;
         var obtenerPatrimonioStats = ctx.stubObtenerPatrimonioStats;
         var cuentas = ctx.cuentas || [];
+        var metasData = ctx.metasData || [];
+        var enlazarListaMetas = ctx.stubEnlazarListaMetas;
+        var plantillaMeta = ctx.stubPlantillaMeta;
     `, ctx)
 
     // limiteItemsLista se extrae del código real: la card de Cuentas en 1x3
@@ -482,6 +487,7 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     vm.runInContext(extraerFuncion(SRC, "actualizarOrdenes") + ";", ctx)
     vm.runInContext(extraerFuncion(SRC, "actualizarCuentas") + ";", ctx)
     vm.runInContext(extraerFuncion(SRC, "actualizarPresupuestos") + ";", ctx)
+    vm.runInContext(extraerFuncion(SRC, "actualizarMetas") + ";", ctx)
 
     // Las variantes de contenido dependen del alto real: estas pruebas
     // ejercitan las cards en su versión de lista (1x3) y el detalle de
@@ -491,7 +497,8 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         alertas: { columnas: 1, filas: 3 },
         ordenes: { columnas: 1, filas: 3 },
         presupuestos: { columnas: 1, filas: 3 },
-        "balance-periodo": { columnas: 1, filas: 2 }
+        "balance-periodo": { columnas: 1, filas: 2 },
+        metas: { columnas: 1, filas: 1 }
     }
 
     // Helper para verificar que replaceChildren fue llamado en un elemento.
@@ -726,6 +733,36 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     )
     // Restaurar stub para no afectar otros tests
     ctx.stubObtenerPresupuestosConProgreso = function () { return [] }
+
+    // Test B2.15: Metas sin datos en 1x1 (antes se quedaba con el esqueleto del badge).
+    ctx.metasData = []
+    ctx.createdElements = {}
+    ctx.actualizarMetas()
+    const metaContadorVacío = ctx.createdElements["metas-cantidad"]
+    const _metaListaVacío = ctx.createdElements["metas-lista"]
+    t.check(
+        "B2.15 Metas pone contador en 0 cuando no hay metas",
+        metaContadorVacío && metaContadorVacío.textContent === "0"
+    )
+    t.check(
+        "B2.15 Metas reemplaza lista con tarjeta vacía cuando no hay metas",
+        replaceChildrenFueLlamado("metas-lista")
+    )
+
+    // Test B2.16: Metas con datos en 1x1 muestra el badge con la cantidad.
+    ctx.metasData = [{ id: "m1", nombre: "Meta 1", montoActual: 100, divisa: "PEN", porcentaje: 50, activa: true, completada: false }]
+    ctx.createdElements = {}
+    ctx.actualizarMetas()
+    const metaContador = ctx.createdElements["metas-cantidad"]
+    const _metaLista = ctx.createdElements["metas-lista"]
+    t.check(
+        "B2.16 Metas pone contador con la cantidad de metas",
+        metaContador && metaContador.textContent === "1"
+    )
+    t.check(
+        "B2.16 Metas repinta la lista con los items de metas",
+        replaceChildrenFueLlamado("metas-lista")
+    )
 
     // ================================================================
     // Fase 2 tercera pasada: Balance, Cuentas y cards de cuenta/activo

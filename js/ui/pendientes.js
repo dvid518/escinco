@@ -549,6 +549,7 @@ function abrirFormularioCrearPendiente() {
             try {
                 await crearPendiente(sesion.uid, datos)
                 mostrarNotificacion("exito", "Pendiente creado correctamente")
+                window.dispatchEvent(new CustomEvent("pendientes-actualizados"))
                 return true
             } catch (error) {
                 console.error('Error creando pendiente:', error)

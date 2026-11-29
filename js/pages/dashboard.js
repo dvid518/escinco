@@ -193,11 +193,11 @@ const DASHBOARD_DIMENSIONES = {
     // Deudas: SOLO 1x1. Total obligaciones (saldo deuda tarjetas crédito).
     deudas:            { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 1, anchoDefault: 1, altoDefault: 1 },
 
-    // Órdenes: 1x1, 1x2, 1x3. Orden: activas → ejecutadas → canceladas.
-    ordenes:           { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 3, anchoDefault: 1, altoDefault: 1 },
+    // Órdenes: 1x1, 1x2. Orden: activas → ejecutadas → canceladas.
+    ordenes:           { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 2, anchoDefault: 1, altoDefault: 1 },
 
-    // Estrategias: 1x1, 1x2, 1x3. Orden: próximas → sin fecha → pasadas.
-    estrategias:       { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 3, anchoDefault: 1, altoDefault: 1 },
+    // Estrategias: 1x1, 1x2. Orden: próximas → sin fecha → pasadas.
+    estrategias:       { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 2, anchoDefault: 1, altoDefault: 1 },
 
     // Programados: 1x1, 1x2, 1x3. Orden: próximos → pasados.
     programados:       { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 3, anchoDefault: 1, altoDefault: 1 },
@@ -2404,13 +2404,14 @@ const GENERADORES_CARD = {
     },
     "ordenes": () => {
         const clasesSpan = clasesCard("ordenes")
+        const { filas } = dimensionesCard("ordenes")
         return `
         <div class="glass card card-navegable ordenes-card ${clasesSpan}" id="card-ordenes" data-dashboard-card="ordenes" role="button" tabindex="0" title="Órdenes">
             <div class="card-header">
                 <span class="card-title">Órdenes</span>
                 <span class="badge" id="ordenes-cantidad">${skeletonText("skeleton-badge")}</span>
             </div>
-            <div class="ordenes-lista scroll-fade" id="ordenes-lista">${skeletonMarkup({ rows: 2, className: "skeleton-dashboard-list" })}</div>
+            <div class="ordenes-lista scroll-fade" id="ordenes-lista">${skeletonMarkup({ rows: filas, className: "skeleton-dashboard-list" })}</div>
             <div class="card-sub" id="ordenes-detalle">${skeletonText()}</div>
         </div>
     `;
@@ -2450,13 +2451,14 @@ const GENERADORES_CARD = {
     },
     "estrategias": () => {
         const clasesSpan = clasesCard("estrategias")
+        const { filas } = dimensionesCard("estrategias")
         return `
         <div class="glass card estrategias-card ${clasesSpan}" id="card-estrategias" data-dashboard-card="estrategias" role="region" tabindex="0" aria-label="Próximas estrategias">
             <div class="card-header">
                 <span class="card-title">Estrategias</span>
                 <span class="badge" id="estrategias-cantidad">${skeletonText("skeleton-badge")}</span>
             </div>
-            <div class="estrategias-lista scroll-fade" id="estrategias-lista">${skeletonMarkup({ rows: 3, className: "skeleton-dashboard-list skeleton-dashboard-list-estrategias" })}</div>
+            <div class="estrategias-lista scroll-fade" id="estrategias-lista">${skeletonMarkup({ rows: filas, className: "skeleton-dashboard-list skeleton-dashboard-list-estrategias" })}</div>
         </div>
     `;
     },
@@ -2621,7 +2623,7 @@ const LISTAS_DASHBOARD = [
     { id: "presupuestos-lista", filas: 3 },
     { id: "pendientes-lista", filas: 2 },
     { id: "ordenes-lista", filas: 2 },
-    { id: "estrategias-lista", filas: 3, clase: "skeleton-dashboard-list skeleton-dashboard-list-estrategias" },
+    { id: "estrategias-lista", filas: 2, clase: "skeleton-dashboard-list skeleton-dashboard-list-estrategias" },
     { id: "distribucion-lista", filas: 3 },
     { id: "distribucion-activos-lista", filas: 3 },
     { id: "patrimonio-divisa-lista", filas: 3 },
@@ -2646,7 +2648,8 @@ const DETALLES_DASHBOARD = [
 
 const CONTADORES_DASHBOARD = [
     "favoritos-cantidad", "pendientes-cantidad", "ordenes-cantidad",
-    "estrategias-cantidad", "programados-cantidad", "alertas-cantidad"
+    "estrategias-cantidad", "programados-cantidad", "alertas-cantidad",
+    "metas-cantidad", "presupuestos-cantidad"
 ]
 
 function limpiarEsqueletosDashboard() {
@@ -2680,9 +2683,7 @@ function limpiarEsqueletosDashboard() {
         const detalle = document.getElementById(id)
         if (detalle) detalle.replaceChildren()
     })
-    const contadores = ["favoritos-cantidad", "pendientes-cantidad", "ordenes-cantidad",
-        "estrategias-cantidad", "programados-cantidad", "alertas-cantidad"]
-    contadores.forEach(id => {
+    CONTADORES_DASHBOARD.forEach(id => {
         const contador = document.getElementById(id)
         if (contador) contador.replaceChildren()
     })
@@ -2822,6 +2823,7 @@ function configurarRefreshDashboard() {
             }
         }, 150)
     })
+    instalarSincronizacionPendientes()
 }
 
 export async function recargarDatos() {
@@ -3373,6 +3375,10 @@ function diasHastaDiaDelMes(diaMes) {
 // ============================================
 
 async function actualizarUI() {
+    // Limpieza defensiva: evita esqueletos persistentes si algún actualizador
+    // retorna temprano o falla. Se ejecuta antes de cualquier pintado real.
+    limpiarEsqueletosDashboard()
+
     // Las cards de cuenta/ activo se crean y pintan aquí: dependen de datos
     // que acaban de cargar, así que no pueden vivir en el render().
     montarCardsInstanciadas()
@@ -3729,8 +3735,7 @@ function distanciaAlDisparo(orden, precioActual) {
     return ((precioActual - orden.precioDisparo) / orden.precioDisparo) * 100
 }
 
-// Órdenes: la lista muestra como máximo tres pendientes y el resto se resume.
-const ORDENES_MAX_FILAS = 3
+// Órdenes: la lista muestra como máximo 3 pendientes en 1x2 (2 filas = 3 items), 1 en 1x1.
 
 function actualizarOrdenes(error) {
     const lista = document.getElementById("ordenes-lista")
@@ -3773,7 +3778,8 @@ function actualizarOrdenes(error) {
 
     const precios = preciosPorSimbolo()
 
-    const fragmento = contenidoDesdeFilas("tpl-dashboard-list-item", pendientes.slice(0, ORDENES_MAX_FILAS), orden => {
+    const limiteOrdenes = limiteItemsLista(dimensionesCard("ordenes").filas)
+    const fragmento = contenidoDesdeFilas("tpl-dashboard-list-item", pendientes.slice(0, limiteOrdenes), orden => {
         const precioActual = precios.get(String(orden.activo || "").toUpperCase()) || 0
         const distancia = distanciaAlDisparo(orden, precioActual)
         // Por debajo del 2% la orden está a punto de saltar: se resalta.
@@ -3791,8 +3797,8 @@ function actualizarOrdenes(error) {
             }
         }
     })
-    if (pendientes.length > ORDENES_MAX_FILAS) {
-        fragmento.appendChild(tarjetaVacia(`y ${pendientes.length - ORDENES_MAX_FILAS} más…`))
+    if (pendientes.length > limiteOrdenes) {
+        fragmento.appendChild(tarjetaVacia(`y ${pendientes.length - limiteOrdenes} más…`))
     }
     lista.replaceChildren(fragmento)
     actualizarScrollFade(lista)
@@ -3818,7 +3824,8 @@ function actualizarEstrategias(error) {
         return
     }
 
-    lista.replaceChildren(contenidoDesdeFilas("tpl-dashboard-list-item", estrategiasData, estrategia => {
+    const limiteEstrategias = limiteItemsLista(dimensionesCard("estrategias").filas)
+    lista.replaceChildren(contenidoDesdeFilas("tpl-dashboard-list-item", estrategiasData.slice(0, limiteEstrategias), estrategia => {
         const cuenta = cuentas.find(item => item.id === estrategia.cuentaId)
         const controlCuenta = cuenta
             ? contenidoDesdeTemplate("tpl-dashboard-estrategia-cuenta", {
@@ -5050,6 +5057,7 @@ function actualizarFavoritos() {
                 const precio = (activo.ultimoPrecio || 0)
                 destaque.replaceChildren(contenidoDesdeFilas("tpl-dashboard-list-item", [{
                     valores: {
+                        "item@data-activo-id": primero.activoId,
                         "titulo": activo.nombre || primero.activoId,
                         "detalle": activo.simbolo || "",
                         "valor-texto": formatearMontoDashboard(precio, primero.divisa)
@@ -5072,13 +5080,13 @@ function actualizarFavoritos() {
         return
     }
 
-    lista.replaceChildren(contenidoDesdeFilas("tpl-dashboard-favorito", favoritosData.slice(0, limiteItemsLista(filas)), plantillaFavorito))
+    lista.replaceChildren(contenidoDesdeFilas("tpl-dashboard-list-item", favoritosData.slice(0, limiteItemsLista(filas)), plantillaFavorito))
     enlazarFavoritos(lista)
     actualizarScrollFade(lista)
 }
 
 function enlazarFavoritos(lista) {
-    lista.querySelectorAll(".favorito-item").forEach(item => {
+    lista.querySelectorAll(".dashboard-list-item[data-activo-id]").forEach(item => {
         const abrir = async (evento) => {
             evento?.preventDefault?.()
             evento?.stopPropagation?.()
@@ -5097,14 +5105,14 @@ function enlazarFavoritos(lista) {
 
 function plantillaFavorito(posicion) {
     const activo = posicion.activo || {}
-    const precio = (activo.ultimoPrecio || 0).toFixed(2)
+    const precio = Number(activo.ultimoPrecio) || 0
 
     return {
         valores: {
             "item@data-activo-id": posicion.activoId,
-            "nombre": activo.nombre || posicion.activoId,
-            "simbolo": activo.simbolo || "",
-            "precio": formatearMontoDashboard(precio, posicion.divisa)
+            "titulo": activo.nombre || posicion.activoId,
+            "detalle": activo.simbolo || "",
+            "valor-texto": formatearMontoDashboard(precio, posicion.divisa)
         }
     }
 }
@@ -5153,59 +5161,45 @@ function instalarSincronizacionPresupuestos() {
     })
 }
 
+let sincronizacionPendientesInstalada = false
+function instalarSincronizacionPendientes() {
+    if (sincronizacionPendientesInstalada) return
+    sincronizacionPendientesInstalada = true
+    window.addEventListener("pendientes-actualizados", () => {
+        if (!document.getElementById("dashboard") && !document.querySelector(".dashboard")) return
+        clearTimeout(timerRefreshDashboard)
+        timerRefreshDashboard = setTimeout(async () => {
+            if (cargaEnVuelo) {
+                await cargaEnVuelo
+                document.querySelector(".dashboard")?.removeAttribute("aria-busy")
+                return
+            }
+            document.querySelector(".dashboard")?.setAttribute("aria-busy", "true")
+            try {
+                await refrescarPendientesDashboard()
+            } catch (error) {
+                console.error("Error refrescando pendientes del dashboard:", error)
+            } finally {
+                document.querySelector(".dashboard")?.removeAttribute("aria-busy")
+            }
+        }, 150)
+    })
+}
+
+async function refrescarPendientesDashboard() {
+    // Actualización selectiva: solo leer pendientes (caché ya invalidada por crearPendiente).
+    // No recarga cuentas, movimientos, metas ni ninguna otra tarjeta.
+    const pendientes = await obtenerPendientes(uid, true)
+    pendientesData = pendientes
+    actualizarPendientes()
+}
+
 async function actualizarPresupuestos() {
     const { filas } = dimensionesCard("presupuestos")
-    const esUnoXUno = filas === 1
-
-    if (esUnoXUno) {
-        const valorEl = document.getElementById("presupuestos-valor")
-        const detalleEl = document.getElementById("presupuestos-detalle")
-        const contador = document.getElementById("presupuestos-cantidad")
-        if (!valorEl) return
-
-        let presupuestos
-        try {
-            presupuestos = await obtenerPresupuestosConProgreso(uid)
-        } catch (error) {
-            console.error("[ERROR] Error cargando presupuestos para dashboard:", error)
-            if (contador) contador.textContent = "0"
-            valorEl.textContent = "—"
-            if (detalleEl) detalleEl.textContent = "Error al cargar presupuestos."
-            return
-        }
-
-        // 1×1: mostrar el presupuesto con mayor % de uso válido (monto asignado > 0).
-        // Si ninguno tiene monto válido, usar el primero de la lista.
-        const conAsignado = presupuestos.filter(p => Number(p.presupuesto.monto) > 0)
-        const conMayorUso = conAsignado.length > 0
-            ? conAsignado.reduce((a, b) => (a.porcentaje || 0) >= (b.porcentaje || 0) ? a : b)
-            : presupuestos[0]
-
-        if (contador) contador.textContent = String(presupuestos.length)
-
-        if (!conMayorUso) {
-            valorEl.textContent = "0 presupuestos"
-            if (detalleEl) detalleEl.textContent = "Crea tu primer presupuesto."
-            return
-        }
-
-        const pp = conMayorUso.presupuesto
-        const restante = Number(pp.monto) - Number(conMayorUso.gastoReal || 0)
-        const pct = Number(conMayorUso.porcentaje) || 0
-
-        valorEl.textContent = formatearMontoDashboard(restante, pp.divisa)
-        if (detalleEl) {
-            detalleEl.textContent = pct > 0
-                ? `${pp.nombre} · ${pct.toFixed(0)}% usado`
-                : pp.nombre
-        }
-        return
-    }
+    const contador = document.getElementById("presupuestos-cantidad")
 
     const lista = document.getElementById("presupuestos-lista")
     if (!lista) return
-
-    const contador = document.getElementById("presupuestos-cantidad")
 
     let presupuestos
     try {
@@ -5268,74 +5262,93 @@ function plantillaPresupuestoDashboard(p) {
     }
 }
 
-function enlazarListaPresupuestos(lista) {
-    lista?.addEventListener("click", async (e) => {
-        const btn = e.target.closest(".card-action-btn")
-        if (!btn) return
-        const accion = btn.dataset.accion
-        const card = btn.closest(".card-item")
-        const id = card?.dataset.id
-        if (!id) return
+// --------------------------------------------
+// MENÚ CONTEXTUAL DE PRESUPUESTOS (≤ 380px)
+// --------------------------------------------
+// Editar y Eliminar se ocultan del flujo principal y se
+// trasladan a un menú ⋮ desplegable. El menú se cierra
+// al ejecutar una acción, al hacer clic fuera o con Escape.
 
-        if (accion === "activar-presupuesto") {
-            abrirModalPresupuestos(id)
-        } else if (accion === "editar-presupuesto") {
-            await abrirModalEditarPresupuesto(id)
-        } else if (accion === "eliminar-presupuesto") {
-            if (!confirm("¿Eliminar este presupuesto?")) return
-            try {
-                await eliminarPresupuesto(uid, id)
-                window.dispatchEvent(new CustomEvent("presupuestos-actualizados"))
-            } catch (error) {
-                console.error("[ERROR] No se pudo eliminar el presupuesto:", error)
-                mostrarNotificacion("error", "No se pudo eliminar el presupuesto")
-            }
+function cerrarMenusPresupuesto() {
+    document.querySelectorAll(".menu-presupuesto").forEach(m => { m.hidden = true })
+    document.removeEventListener("click", manejarClickFueraMenuPresupuesto)
+    document.removeEventListener("keydown", manejarEscapeMenuPresupuesto)
+}
+
+function toggleMenuPresupuesto(btn) {
+    const card = btn.closest(".card-item")
+    const menu = card?.querySelector(".menu-presupuesto")
+    if (!menu) return
+
+    cerrarMenusPresupuesto()
+
+    if (menu.hasAttribute("hidden")) {
+        menu.hidden = false
+        document.addEventListener("click", manejarClickFueraMenuPresupuesto)
+        document.addEventListener("keydown", manejarEscapeMenuPresupuesto)
+    }
+}
+
+function manejarClickFueraMenuPresupuesto(e) {
+    if (!e.target.closest(".menu-presupuesto") && !e.target.closest(".btn-menu-presupuesto")) {
+        cerrarMenusPresupuesto()
+    }
+}
+
+function manejarEscapeMenuPresupuesto(e) {
+    if (e.key === "Escape") {
+        cerrarMenusPresupuesto()
+    }
+}
+
+async function manejarClickPresupuestos(e) {
+    const btn = e.target.closest(".card-action-btn, .menu-item-presupuesto")
+    if (!btn) return
+    const accion = btn.dataset.accion
+    const card = btn.closest(".card-item")
+    const id = card?.dataset.id
+    if (!id) return
+
+    // Botón ⋮: abrir/cerrar menú de la tarjeta.
+    if (accion === "abrir-menu-presupuesto") {
+        e.stopPropagation()
+        toggleMenuPresupuesto(btn)
+        return
+    }
+
+    // Cerrar menú antes de ejecutar la acción.
+    cerrarMenusPresupuesto()
+
+    if (accion === "activar-presupuesto") {
+        abrirModalPresupuestos(id)
+    } else if (accion === "editar-presupuesto") {
+        e.stopPropagation()
+        abrirModalEditarPresupuesto(id)
+    } else if (accion === "eliminar-presupuesto") {
+        e.stopPropagation()
+        if (!confirm("¿Eliminar este presupuesto?")) return
+        try {
+            await eliminarPresupuesto(uid, id)
+            window.dispatchEvent(new CustomEvent("presupuestos-actualizados"))
+        } catch (error) {
+            console.error("[ERROR] No se pudo eliminar el presupuesto:", error)
+            mostrarNotificacion("error", "No se pudo eliminar el presupuesto")
         }
-    })
+    }
+}
+
+function enlazarListaPresupuestos(lista) {
+    // Evitar duplicar listeners en cada actualización del Dashboard.
+    lista?.removeEventListener("click", manejarClickPresupuestos)
+    lista?.addEventListener("click", manejarClickPresupuestos)
 }
 
 
 function actualizarMetas(error) {
     const { filas } = dimensionesCard("metas")
-    const esUnoXUno = filas === 1
-
-    if (esUnoXUno) {
-        const valorEl = document.getElementById("metas-valor")
-        const detalleEl = document.getElementById("metas-detalle")
-        const cantidadEl = document.getElementById("metas-cantidad")
-        if (!valorEl) return
-
-        // El badge con el total de metas siempre se pinta: evita que quede
-        // el esqueleto del badge en modo 1x1.
-        if (cantidadEl) cantidadEl.textContent = String(metasData.length)
-
-        if (error) {
-            valorEl.textContent = "—"
-            if (detalleEl) detalleEl.textContent = "Error al cargar esta sección"
-            return
-        }
-
-        // 1×1: mostrar la primera meta activa con su monto y progreso, no solo un contador.
-        const metaActiva = metasData.find(m => m.activa !== false) || metasData[0]
-
-        if (!metaActiva) {
-            valorEl.textContent = "0 metas"
-            if (detalleEl) detalleEl.textContent = "Crea tu primera meta de ahorro."
-            return
-        }
-
-        const monto = Number(metaActiva.montoActual) || 0
-        const pct = Number(metaActiva.porcentaje) || 0
-
-        valorEl.textContent = formatearMontoDashboard(monto, metaActiva.divisa)
-        if (detalleEl) {
-            detalleEl.textContent = `${metaActiva.nombre} · ${pct.toFixed(0)}%`
-        }
-        return
-    }
+    const cantidadEl = document.getElementById("metas-cantidad")
 
     const lista = document.getElementById("metas-lista")
-    const cantidadEl = document.getElementById("metas-cantidad")
     if (!lista) return
 
     // Estado visual silencioso cuando la sección falló al cargar.

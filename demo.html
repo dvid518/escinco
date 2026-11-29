@@ -921,8 +921,11 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
                     <span class="card-item-valor" data-tpl="valor"></span>
                     <div class="card-item-acciones">
                         <button type="button" class="card-action-btn" data-accion="activar-presupuesto" title="Activar" aria-label="Activar presupuesto" data-tpl="icono-activar"></button>
-                        <button type="button" class="card-action-btn" data-accion="editar-presupuesto" title="Editar" aria-label="Editar presupuesto" data-tpl="icono-editar"></button>
-                        <button type="button" class="card-action-btn danger" data-accion="eliminar-presupuesto" title="Eliminar" aria-label="Eliminar presupuesto" data-tpl="icono-eliminar"></button>
+                        <button type="button" class="card-action-btn btn-menu-presupuesto" data-accion="abrir-menu-presupuesto" title="Más opciones" aria-label="Más opciones">⋮</button>
+                        <div class="menu-presupuesto" hidden>
+                            <button type="button" class="menu-item-presupuesto" data-accion="editar-presupuesto" title="Editar" aria-label="Editar presupuesto" data-tpl="icono-editar"></button>
+                            <button type="button" class="menu-item-presupuesto danger" data-accion="eliminar-presupuesto" title="Eliminar" aria-label="Eliminar presupuesto" data-tpl="icono-eliminar"></button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2786,16 +2789,6 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
                 <span class="movimiento-detalle" data-tpl="detalle"></span>
             </div>
             <span class="movimiento-monto" data-tpl="monto" data-tpl-attr="class"><span data-tpl="monto-texto"></span></span>
-        </div>
-    </template>
-
-    <template id="tpl-dashboard-favorito">
-        <div class="favorito-item" data-tpl="item" data-tpl-attr="data-activo-id" role="button" tabindex="0" title="Ver historial de precios">
-            <div class="favorito-info">
-                <span class="favorito-nombre" data-tpl="nombre"></span>
-                <span class="favorito-simbolo" data-tpl="simbolo"></span>
-            </div>
-            <span class="favorito-precio" data-tpl="precio"></span>
         </div>
     </template>
 

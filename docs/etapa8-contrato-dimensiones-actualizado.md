@@ -21,8 +21,8 @@ Fuente: constante `DASHBOARD_DIMENSIONES` en `js/pages/dashboard.js`.
 | **metas** | Y | 1 (fijo) | 1–3 | 1×1 | Badge con cantidad de metas (arriba a la derecha). Sin botón "Nueva". Skeleton persistente = defecto funcional. |
 | **presupuestos** | Y | 1 (fijo) | 1–3 | 1×1 | Skeleton persistente = defecto funcional. |
 | **pendientes** | Y | 1 (fijo) | 1–3 | 1×1 | Orden: vencidos → próximos → sin fecha. |
-| **ordenes** | Y | 1 (fijo) | 1–3 | 1×1 | Orden: activas → ejecutadas → canceladas. |
-| **estrategias** | Y | 1 (fijo) | 1–3 | 1×1 | Orden: próximas → sin fecha → pasadas. |
+| **ordenes** | Y | 1 (fijo) | 1–2 | 1×1 | Orden: activas → ejecutadas → canceladas. |
+| **estrategias** | Y | 1 (fijo) | 1–2 | 1×1 | Orden: próximas → sin fecha → pasadas. |
 | **programados** | Y | 1 (fijo) | 1–3 | 1×1 | Orden: próximos → pasados. |
 | **gastos-periodo** | Y | 1 (fijo) | 1 (fijo) | 1×1 | **Solo 1×1**. Valor negativo. Toggle-group de período compartido. |
 | **ingresos-periodo** | Y | 1 (fijo) | 1 (fijo) | 1×1 | **Solo 1×1**. Valor positivo. Toggle-group de período compartido. |
@@ -162,8 +162,8 @@ Fuente: constante `DASHBOARD_DIMENSIONES` en `js/pages/dashboard.js`.
 | `metas` | 1×1, 1×2, 1×3 | Skeleton persistente = defecto |
 | `presupuestos` | 1×1, 1×2, 1×3 | Skeleton persistente = defecto |
 | `pendientes` | 1×1, 1×2, 1×3 | Orden: vencidos → próximos → sin fecha |
-| `ordenes` | 1×1, 1×2, 1×3 | Orden: activas → ejecutadas → canceladas |
-| `estrategias` | 1×1, 1×2, 1×3 | Orden: próximas → sin fecha → pasadas |
+| `ordenes` | 1×1, 1×2 | Orden: activas → ejecutadas → canceladas |
+| `estrategias` | 1×1, 1×2 | Orden: próximas → sin fecha → pasadas |
 | `programados` | 1×1, 1×2, 1×3 | Orden: próximos → pasados |
 | `gastos-periodo` | 1×1 | Solo 1×1, valor negativo, toggle-group período compartido |
 | `ingresos-periodo` | 1×1 | Solo 1×1, valor positivo, toggle-group período compartido |
@@ -283,11 +283,11 @@ const DASHBOARD_DIMENSIONES = {
     // Pendientes: 1x1, 1x2, 1x3. Orden: vencidos → próximos → sin fecha.
     pendientes:        { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 3, anchoDefault: 1, altoDefault: 1 },
 
-    // Órdenes: 1x1, 1x2, 1x3. Orden: activas → ejecutadas → canceladas.
-    ordenes:           { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 3, anchoDefault: 1, altoDefault: 1 },
+    // Órdenes: 1x1, 1x2. Orden: activas → ejecutadas → canceladas.
+    ordenes:           { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 2, anchoDefault: 1, altoDefault: 1 },
 
-    // Estrategias: 1x1, 1x2, 1x3. Orden: próximas → sin fecha → pasadas.
-    estrategias:       { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 3, anchoDefault: 1, altoDefault: 1 },
+    // Estrategias: 1x1, 1x2. Orden: próximas → sin fecha → pasadas.
+    estrategias:       { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 2, anchoDefault: 1, altoDefault: 1 },
 
     // Programados: 1x1, 1x2, 1x3. Orden: próximos → pasados.
     programados:       { anchoMin: 1, anchoMax: 1, altoMin: 1, altoMax: 3, anchoDefault: 1, altoDefault: 1 },
@@ -425,6 +425,7 @@ const DASHBOARD_CARDS = [
 | `alertas` alto | 1–3 | **1** (fijo 1×1) |
 | `gastos/ingresos/balance-periodo` alto | 1–2 | **1** (fijo 1×1) |
 | `cuentas/inversiones/vencimientos` alto | 1–3 | **1–2** (máx 1×2) |
+| `ordenes/estrategias` alto | 1–3 | **1–2** (máx 1×2) |
 | `flujo-caja` | Existe | **Eliminada** |
 | Metas botón "Nueva" | Existe | **Eliminado → badge con cantidad** |
 | Divisas toggle Patrimonio | PEN/USD/USDT/EUR (cuentas activas) | **PEN/USD/EUR (historial completo, sin USDT, orden fijo)** |
@@ -450,3 +451,9 @@ Este contrato sustituye a `etapa8-contrato-dimensiones.md` y `etapa8-inventario-
 5. ✅ **Distribución / Distribución-activos / Patrimonio-divisa**: Confirmadas solo 1×2 y 1×3 (sin 1×1).
 6. ✅ **Deudas**: Confirmada solo 1×1, implementación terminada.
 7. ✅ **Skeletons Metas/Presupuestos**: No se corrige en esta fase (defecto funcional conocido).
+
+### Decisiones implementadas en esta versión (2025-11-28) — Auditoría Correctiva:
+
+8. ✅ **Órdenes y Estrategias**: Limitadas a 1×1 y 1×2 (eliminado 1×3). `altoMax: 2` en `DASHBOARD_DIMENSIONES`. Generadores y actualizadores usan `dimensionesCard().filas` y `limiteItemsLista()` dinámicamente.
+9. ✅ **Favoritos**: Reutiliza template `tpl-dashboard-list-item` y CSS de `.movimientos-lista .movimiento-item` (visual idéntico a Últimos movimientos). Eliminado template `tpl-dashboard-favorito` y CSS específico de `movimientos.css` para carrusel horizontal.
+10. ✅ **Esqueletos persistentes**: `limpiarEsqueletosDashboard()` se ejecuta al inicio de `actualizarUI()` para garantizar limpieza defensiva antes de cada ciclo de pintado.

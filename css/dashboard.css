@@ -333,7 +333,7 @@ body.dashboard-card-dragging * {
     flex-direction: column;
     border-radius: 20px;
     padding: 24px;
-    transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+    transition: all 0.3s ease;
     position: relative;
     overflow: hidden;
 }
@@ -366,7 +366,7 @@ body.dashboard-card-dragging * {
 .dashboard .card:hover {
     transform: scale(1.01);
     border-color: var(--border);
-    --glow: inset 0 0 10px var(--shadow);
+    --glow: inset 0 0 24px var(--shadow);
 }
 
 .dashboard .card:hover::before {
@@ -1079,6 +1079,107 @@ body.dashboard-card-dragging * {
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
+}
+
+/* ============================================
+   PRESUPUESTOS · MENÚ CONTEXTUAL RESPONSIVE
+   ≤ 380px: Editar/Eliminar se ocultan y se
+   trasladan a un menú ⋮. > 380px: los 3 botones
+   se mantienen visibles (comportamiento actual).
+   ============================================ */
+
+/* Contexto de posicionamiento para el menú absoluto. */
+.presupuestos-card .card-item-acciones {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Botón ⋮ y su menú: ocultos en escritorio. */
+.presupuestos-card .btn-menu-presupuesto,
+.presupuestos-card .menu-presupuesto {
+    display: none;
+}
+
+/* El atributo `hidden` ya oculta el menú; JS lo quita para mostrarlo. */
+
+@media (max-width: 380px) {
+    .presupuestos-card .card-item-acciones {
+        gap: 4px;
+    }
+
+    /* Ocultar Editar y Eliminar del flujo principal. */
+    .presupuestos-card .card-item-acciones .card-action-btn[data-accion="editar-presupuesto"],
+    .presupuestos-card .card-item-acciones .card-action-btn[data-accion="eliminar-presupuesto"] {
+        display: none;
+    }
+
+    /* Mostrar el botón ⋮. */
+    .presupuestos-card .btn-menu-presupuesto {
+        display: inline-flex;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border-radius: 50%;
+        border: 1px solid var(--border);
+        background: var(--background);
+        color: var(--textSecondary);
+        font-size: 16px;
+        line-height: 1;
+        justify-content: center;
+        align-items: center;
+        cursor: pointer;
+    }
+
+    .presupuestos-card .btn-menu-presupuesto:hover {
+        background: var(--lightHover);
+        color: var(--text);
+        border-color: var(--text);
+    }
+
+    /* Menú desplegable: absoluto, anclado a la izquierda del botón ⋮. */
+    .presupuestos-card .menu-presupuesto {
+        position: absolute;
+        top: 100%;
+        right: 0;
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        min-width: 140px;
+        padding: 6px 0;
+        margin-top: 6px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: 0 4px 12px var(--shadow);
+    }
+
+    .presupuestos-card .menu-item-presupuesto {
+        width: 100%;
+        padding: 8px 16px;
+        border: none;
+        background: transparent;
+        color: var(--text);
+        font-size: 13px;
+        text-align: left;
+        cursor: pointer;
+        border-radius: 0;
+    }
+
+    .presupuestos-card .menu-item-presupuesto:hover {
+        background: var(--lightHover);
+        color: var(--text);
+    }
+
+    .presupuestos-card .menu-item-presupuesto.danger {
+        color: var(--negative);
+    }
+
+    .presupuestos-card .menu-item-presupuesto.danger:hover {
+        background: var(--negative);
+        color: var(--textAlt);
+    }
 }
 
 .btn-meta-nueva {
