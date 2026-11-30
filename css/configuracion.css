@@ -728,6 +728,15 @@
     display: none;
 }
 
+/* La animación se dispara sola al pasar de display:none a visible. */
+@keyframes panel-entra {
+    from { opacity: 0; transform: translateY(6px); }
+}
+
+.config-body .panel-section:not(.hidden-section) {
+    animation: panel-entra 0.22s ease;
+}
+
 /* ========================================
    RESPONSIVE
    ======================================== */

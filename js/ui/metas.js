@@ -48,6 +48,7 @@ async function cargarCuentasEnSelect(selectId, divisa = null) {
         const divisaObjetivo = divisa ? String(divisa).toLowerCase() : null
         const disponibles = lista.filter(c =>
             c.estado !== "archivada" &&
+            c.estado !== "eliminada" &&
             c.tipo !== "credito" &&
             (!divisaObjetivo || (c.moneda || "pen").toLowerCase() === divisaObjetivo)
         )

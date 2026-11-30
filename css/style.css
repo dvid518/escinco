@@ -85,7 +85,9 @@
     --lightSlateGrey: #465B6D5f;
 
     --lightGreen: #96FFA1;
+    --lightLightGreen: #96FFA15F;
     --cottonCandy: #FE8F8F;
+    --lightottonCandy: #FE8F8F5F;
     --banana: #FECA6F;
 
     --paleSky: #D4E1ED;
@@ -95,7 +97,9 @@
     --frostedWhiteSmoke: #f1f1f180;
     
     --tropicalMint: #00a269;
+    --lightTropicalMint: #00a2695F;
     --raspberryRed: #DC0051;
+    --lightRaspberryRed: #dc00515f;
     --mustard: #f5a623;
 
     --pupkinSpice: #FF7817;
@@ -144,6 +148,7 @@
     --textAlt: var(--graphite);
 
     --lightHover: var(--lightSlateGrey);
+    --lightHoverAlt: var(--lightOnyx);
     --lightBorder: var(--lightWhiteSmoke);
 
     --positive: var(--lightGreen);
@@ -195,6 +200,7 @@
     --textAlt: var(--whiteSmoke);
 
     --lightHover: var(--lightPaleSky);
+    --lightHoverAlt: var(--lightWhiteSmoke);
     --lightBorder: var(--lightGraphite);
 
     --positive: var(--tropicalMint);
@@ -206,7 +212,7 @@
     --ambarAlt: var(--banana);
 
     --border: var(--slateGrey);
-    --borderAlt: var(--graphite);
+    --borderAlt: var(--paleSky);
 
     --shadow: var(--lightSlateGrey);
     --blurBackground: var(--lightPaleSky);
@@ -245,6 +251,7 @@ html, body {
     margin: 0;
     padding: 0;
     background-color: var(--background);
+    transition: background-color 0.3s ease;
 }
 
 body {
@@ -463,373 +470,29 @@ option {
     background-color: var(--surface);
 }
 
-/* ============================================
-   REUTILIZABLES
-   ============================================ */
 
-.skeleton-list,
-.skeleton-panel-list,
-.skeleton-settings,
-.skeleton-dashboard-list {
-    display: flex;
-    width: 100%;
-    flex-direction: column;
-    gap: 10px;
-}
 
-.skeleton-item {
-    display: flex;
-    box-sizing: border-box;
-    width: 100%;
-    min-height: 62px;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 20px;
-    border: 1px solid var(--border);
-    border-radius: 40px;
-    background: var(--surface);
-}
 
-.skeleton-lines {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 8px;
-}
 
-.skeleton-line,
-.skeleton-circle,
-.skeleton-pill,
-.skeleton-text,
-.skeleton-sidebar-icon,
-.skeleton-grafico-bloque {
-    display: block;
-    overflow: hidden;
-    background-color: var(--skeleton-base);
-    background-image: linear-gradient(100deg, transparent 20%, var(--skeleton-highlight) 50%, transparent 80%);
-    background-repeat: no-repeat;
-    background-size: 220% 100%;
-    animation: skeleton-shimmer 1.5s ease-in-out infinite;
-}
 
-.skeleton-line {
-    width: 100%;
-    height: 10px;
-    border-radius: 40px;
-}
 
-.skeleton-line-short {
-    width: 35%;
-}
 
-.skeleton-line-medium {
-    width: 58%;
-}
 
-.skeleton-line-wide {
-    width: 82%;
-}
 
-.skeleton-line-value {
-    width: 72px;
-    flex: 0 0 72px;
-}
 
-.skeleton-line-value-large {
-    width: min(150px, 70%);
-    height: 24px;
-}
 
-.skeleton-circle {
-    width: 34px;
-    height: 34px;
-    flex: 0 0 34px;
-    border-radius: 50%;
-}
 
-.skeleton-circle-large {
-    width: 52px;
-    height: 52px;
-    flex-basis: 52px;
-}
 
-.skeleton-pill {
-    width: 52px;
-    height: 24px;
-    flex: 0 0 52px;
-    border-radius: 40px;
-}
 
-.skeleton-text {
-    width: 100%;
-    height: 12px;
-    border-radius: 40px;
-}
 
-.skeleton-value {
-    width: min(120px, 70%);
-    height: 26px;
-}
 
-.skeleton-value-large {
-    width: min(170px, 75%);
-    height: 30px;
-}
 
-.skeleton-badge .skeleton-text,
-.badge .skeleton-text {
-    width: 22px;
-    height: 10px;
-}
 
-/* ============================================
-   BADGES
-   ============================================ */
-/* Una sola base para todas las etiquetas tipo pastilla (tipo, estado,
-   etiquetas de movimiento, fuente de precio, % de progreso, pills de
-   subcuenta). Lo único que cambia entre usos es el color, vía los
-   modificadores .badge--*. */
 
-.badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-width: 24px;
-    padding: 2px 10px;
-    border: 1px solid transparent;
-    border-radius: 50px;
-    font-family: var(--font-secondary);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1.6;
-    letter-spacing: 0.4px;
-    text-transform: uppercase;
-    white-space: nowrap;
-    vertical-align: middle;
-    color: var(--textSecondary);
-    background: color-mix(in srgb, var(--textSecondary) 14%, transparent);
-}
 
-.badge--positive {
-    color: var(--positive);
-    background: color-mix(in srgb, var(--positive) 20%, transparent);
-}
 
-.badge--negative {
-    color: var(--negative);
-    background: color-mix(in srgb, var(--negative) 20%, transparent);
-}
 
-.badge--aviso {
-    color: var(--ambar);
-    background: color-mix(in srgb, var(--ambar) 22%, transparent);
-}
 
-.badge--border {
-    color: var(--border);
-    background: color-mix(in srgb, var(--border) 20%, transparent);
-}
-
-/* Badges clicables (estado de crédito, pills de subcuenta): conservan cursor,
-   hover y foco. El hover aclara el fondo sin perder el color semántico. */
-.badge--interactivo {
-    font-family: inherit;
-    cursor: pointer;
-    transition: background-color 0.2s ease;
-}
-
-.badge--interactivo:hover {
-    background: color-mix(in srgb, currentColor 26%, transparent);
-}
-
-.badge--interactivo.activo {
-    color: var(--text);
-    background: color-mix(in srgb, var(--text) 16%, transparent);
-}
-
-.badge--interactivo:focus-visible {
-    outline: 2px solid var(--textSecondary);
-    outline-offset: 2px;
-}
-
-/* Filas y tarjetas seleccionadas: fondo invertido, así que el badge pasa a un
-   relleno oscuro/claro de contraste para seguir legible. */
-.card-item.seleccionado .badge,
-.posicion-item.seleccionado .badge,
-.movimiento-item.seleccionado .badge {
-    color: var(--border);
-    background: var(--background);
-}
-
-.skeleton-panel {
-    display: flex;
-    width: 100%;
-    min-height: 0;
-    flex: 1;
-    gap: 20px;
-}
-
-/* Anchos alineados con las columnas reales de la vista de cuenta
-   (.cuenta-vista-movimientos 55% / .cuenta-vista-info 45%). Antes el esqueleto
-   usaba 36% sin possibility de encogerse, así que al cargar el contenido las
-   columnas cambiaban de ancho. */
-.skeleton-panel-info {
-    display: flex;
-    flex: 1 1 45%;
-    min-width: 0;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-    padding: 24px;
-    border: 1px solid var(--border);
-    border-radius: 25px;
-    background: var(--surface);
-}
-
-.skeleton-panel-list {
-    flex: 1 1 55%;
-    min-width: 0;
-    padding: 4px;
-}
-
-/* El esqueleto de la página de cuentas replica la lateralidad elegida en
-   Accesibilidad, igual que hace la vista real con `order`. Sin esto el
-   esqueleto salía siempre con la info a la izquierda y el contenido saltaba
-   al otro lado al aparecer. La clase la pone js/pages/cuentas.js con la misma
-   función que usa el detalle (lateralidadInfo()). */
-.skeleton-panel.info-derecha .skeleton-panel-list {
-    order: 0;
-}
-
-.skeleton-panel.info-derecha .skeleton-panel-info {
-    order: 1;
-}
-
-.skeleton-setting {
-    display: flex;
-    min-height: 78px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 12px 4px;
-    border-bottom: 1px solid var(--border);
-}
-
-.skeleton-dashboard-list {
-    gap: 8px;
-}
-
-.skeleton-dashboard-list .skeleton-item {
-    box-sizing: border-box;
-    height: 44px;
-    min-height: 44px;
-    padding: 10px 14px;
-}
-
-.skeleton-dashboard-list .skeleton-circle {
-    display: none;
-}
-
-.skeleton-dashboard-list-estrategias .skeleton-item {
-    height: 64px;
-}
-
-.skeleton-dashboard-list .skeleton-line-value {
-    width: 54px;
-    flex-basis: 54px;
-}
-
-.skeleton-sidebar {
-    display: flex;
-    width: 100%;
-    flex-direction: column;
-    gap: 6px;
-}
-
-#sidebar:hover .skeleton-sidebar {
-    gap: 10px;
-}
-
-.skeleton-sidebar-item {
-    box-sizing: border-box;
-    display: flex;
-    width: 100%;
-    height: 44px;
-    min-height: 44px;
-    align-items: center;
-    gap: 10px;
-    padding: 0 16px;
-    border-radius: 40px;
-}
-
-.skeleton-sidebar-icon {
-    width: 18px;
-    height: 18px;
-    flex: 0 0 18px;
-    border-radius: 6px;
-}
-
-.skeleton-sidebar-line {
-    width: 70%;
-    max-width: 22ch;
-}
-
-.sidebar-wrap.sidebar-colapsado .skeleton-sidebar-item {
-    justify-content: center;
-    gap: 0;
-    padding: 0;
-}
-
-.sidebar-wrap.sidebar-colapsado .skeleton-sidebar-line {
-    display: none;
-}
-
-.skeleton-chart {
-    width: 100%;
-    height: 100%;
-}
-
-.skeleton-grafico-bloque {
-    width: 100%;
-    height: 100%;
-    border-radius: 12px;
-}
-
-.skeleton-exchange {
-    width: 180px;
-    max-width: 100%;
-}
-
-.skeleton-totals .skeleton-item {
-    min-height: 38px;
-    padding: 8px 12px;
-}
-
-.skeleton-totals .skeleton-circle,
-.skeleton-totals .skeleton-line-value {
-    display: none;
-}
-
-.configuracion-cargando[hidden] {
-    display: none;
-}
-
-@keyframes skeleton-shimmer {
-    from { background-position: 180% 0; }
-    to { background-position: -80% 0; }
-}
-
-.loading {
-    visibility: hidden;
-    opacity: 0;
-    transition: all 0.3s ease;
-}
-
-#app-content > .dashboard:not(.dashboard-estilos-listos) {
-    visibility: hidden;
-}
 
 .glass {
     --glow: 0 2px 16px rgba(0, 0, 0, 0.025), 0 4px 5px rgba(0, 0, 0, 0.025);
@@ -873,45 +536,9 @@ option {
     animation: shake 0.5s linear;
 }
 
-/* ============================================
-   UTILITARIAS (nuevas)
-   ============================================ */
 
-/* Texto */
-.text-secondary   { color: var(--textSecondary); }
-.text-muted       { opacity: 0.7; }
-.text-positive    { color: var(--positive); }
-.text-negative    { color: var(--negative); }
-.text-sm          { font-size: 12px; }
-.text-xs          { font-size: 11px; }
-.text-md          { font-size: 13px; }
-.text-center      { text-align: center; }
-.text-mono        { font-family: var(--font-secondary); }
-.text-medium      { font-weight: 500; }
-.text-semibold    { font-weight: 600; }
 
-/* Layout */
-.flex             { display: flex; }
-.flex-col         { display: flex; flex-direction: column; }
-.flex-between     { display: flex; justify-content: space-between; align-items: center; }
-.flex-center      { display: flex; justify-content: center; align-items: center; }
-.flex-wrap        { flex-wrap: wrap; }
-.flex-1           { flex: 1; min-width: 0; }
-.flex-shrink-0    { flex-shrink: 0; }
 
-.gap-xs           { gap: 4px; }
-.gap-sm           { gap: 8px; }
-.gap-md           { gap: 12px; }
-.gap-lg           { gap: 16px; }
-.gap-xl           { gap: 20px; }
-
-/* Espaciado */
-.mb-0             { margin-bottom: 0; }
-.mb-sm            { margin-bottom: 8px; }
-.mb-md            { margin-bottom: 12px; }
-.mb-lg            { margin-bottom: 20px; }
-.mt-sm            { margin-top: 8px; }
-.mt-md            { margin-top: 12px; }
 
 
 
@@ -1004,164 +631,11 @@ option {
     color: var(--seleccion-color);
 }
 
-/* ============================================
-   FONDO ANIMADO DEGRADADOS
-   Controlado desde Configuración › Apariencia › Fondo.
-   Estados: fondo-animado (por defecto), fondo-congelado, fondo-apagado.
-   ============================================ */
-
-.bg-gradients {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
+/* Anti-FOUC: oculta el dashboard hasta que su hoja esté aplicada. */
+#app-content > .dashboard:not(.dashboard-estilos-listos) {
+    visibility: hidden;
 }
 
-#gradient {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    z-index: -1;
-    pointer-events: none;
-    background-color: var(--background);
-    display: block;
-    transition: opacity 0.7s ease;
-    opacity: 0.6;
-}
-
-#gradient.saliente {
-    opacity: 0;
-}
-
-.fondo-apagado #gradient {
-    opacity: 0 !important;
-    display: none !important;
-}
-
-.bg-layer {
-    position: absolute;
-    border-radius: 50%;
-    filter: blur(60px);
-    animation: float 20s ease-in-out infinite alternate;
-}
-
-.bg {
-    position: absolute;
-    border-radius: 50%;
-    filter: blur(60px);
-    width: 40vw;
-    height: 40vw;
-    background: radial-gradient(circle, var(--border) 0%, transparent 70%);
-    opacity: 0.25;
-    animation: float 20s ease-in-out infinite alternate;
-    animation-duration: 24s;
-    animation-delay: 0s;
-}
-
-.bg-gradients > .bg:nth-child(1) { top: 10%; left: 10%; }
-.bg-gradients > .bg:nth-child(2) { top: 60%; right: 10%; }
-.bg-gradients > .bg:nth-child(3) { bottom: 10%; left: 30%; }
-.bg-gradients > .bg:nth-child(4) { top: 40%; left: 60%; }
-.bg-gradients > .bg:nth-child(5) { bottom: 40%; right: 20%; }
-
-@keyframes float {
-    0% {
-        transform: translate(0, 0) scale(1);
-    }
-    33% {
-        transform: translate(15vw, -10vh) scale(1.1);
-    }
-    66% {
-        transform: translate(-10vw, 15vh) scale(0.95);
-    }
-    100% {
-        transform: translate(5vw, -5vh) scale(1);
-    }
-}
-
-.bg-sweep {
-    position: absolute;
-    top: 0;
-    left: -50%;
-    width: 200%;
-    height: 100%;
-    background: linear-gradient(
-        90deg,
-        transparent 0%,
-        var(--border) 50%,
-        transparent 100%
-    );
-    opacity: 0.06;
-    animation: sweep 8s linear infinite;
-    pointer-events: none;
-    z-index: 1;
-}
-
-@keyframes sweep {
-    0% {
-        transform: translateX(-100%);
-    }
-    100% {
-        transform: translateX(100%);
-    }
-}
-
-@keyframes sweep {
-    0% {
-        transform: translateX(-100%);
-    }
-    100% {
-        transform: translateX(100%);
-    }
-}
-
-/* Estados del fondo controlados desde Configuración */
-.fondo-animado .bg-gradients {
-    display: block;
-}
-
-.fondo-apagado .bg-gradients {
-    display: none !important;
-}
-
-
-
-.fondo-congelado .bg-layer,
-.fondo-congelado .bg-sweep {
-    animation-play-state: paused !important;
-}
-
-/* Aura del cursor: color --text */
-.cursor-glow {
-    position: fixed;
-    width: 200px;
-    height: 200px;
-    border-radius: 50%;
-    background: radial-gradient(circle, color-mix(in srgb, var(--text) 15%, transparent) 0%, transparent 70%);
-    pointer-events: none;
-    z-index: 5;
-    transform: translate(-50%, -50%);
-    transition: width 0.2s, height 0.2s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .bg-layer,
-    .bg-sweep {
-        animation: none !important;
-    }
-}
-
-/* Toggle-group multiselect para fondo y tipos de movimiento */
-.toggle-group .toggle-option.active {
-    background: var(--border);
-    color: var(--background);
-    font-weight: 500;
-}
-
-.toggle-group .toggle-option:hover:not(.active) {
-    background: var(--lightHover);
-}
 
 
 

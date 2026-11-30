@@ -104,6 +104,7 @@ export function animarEntrada(elemento, { duracion = 250, contexto } = {}) {
         easing: "easeOutQuad",
     })
 
+    if (!instancia?.finished) return Promise.resolve()
     registrar(elemento, instancia, contexto)
     return instancia.finished
 }
@@ -128,6 +129,7 @@ export function animarSalida(elemento, { duracion = 250, contexto } = {}) {
         easing: "easeOutQuad",
     })
 
+    if (!instancia?.finished) return Promise.resolve()
     registrar(elemento, instancia, contexto)
     return instancia.finished
 }
@@ -173,6 +175,7 @@ export function animarColeccion(elementos, {
             delay: delay + indice * estagger,
             easing: "easeOutQuad",
         })
+        if (!instancia?.finished) return Promise.resolve()
         registrar(elemento, instancia, contexto)
         return instancia.finished
     })
@@ -260,6 +263,11 @@ export function animarDesplazamiento(elemento, { deltaY = 0, duracion = 300, con
         duration: duracion,
         easing: "easeOutQuad",
     })
+
+    if (!instancia?.finished) {
+        elemento.style.transform = transformPrevio
+        return Promise.resolve()
+    }
 
     instancia.finished.then(() => {
         // Al terminar: restaurar transform previo (sin el translateY animado)

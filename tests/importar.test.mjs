@@ -48,10 +48,16 @@ export default async function ejecutar(t = nuevoReporter("importar")) {
     }
 
     // 3. Los importadores construyen y usan los mapas oldId -> newId.
+    // La nueva implementación usa importación transaccional por familia:
+    // - importarNuevaFamiliaConLock para familias con subcuentas (lock transaccional)
+    // - addDoc directo para cuentas individuales sin familia
+    // Ambos caminos poblan cuentaIdMap correctamente.
     t.check("importarActivos llena activoIdMap", /activoIdMap\.set\(activo\.id, nuevoId\)/.test(src))
     t.check("importarActivos reusa id de activo existente", /activoIdMap\.set\(activo\.id, existente\.id\)/.test(src))
-    t.check("importarCuentas llena cuentaIdMap", /cuentaIdMap\.set\(cuenta\.id, nuevoId\)/.test(src))
-    t.check("importarCuentas reescribe padreId", /cuentaIdMap\.get\(padreId\)/.test(src))
+    // Nueva implementación: para familias usa importarNuevaFamiliaConLock y mapea padreId/hijasIds
+    t.check("importarCuentas llena cuentaIdMap (padre)", /cuentaIdMap\.set\(padre\.id, resultadoFamilia\.padreId\)/.test(src))
+    t.check("importarCuentas llena cuentaIdMap (hijas)", /cuentaIdMap\.set\(hija\.id, resultadoFamilia\.hijasIds\[index\]\)/.test(src))
+    // importarMovimientos sigue usando reescribirRefCuenta para remapear referencias
     t.check("importarMovimientos reescribe cuenta/cuentaOrigen/cuentaDestino/tarjeta",
         /reescribirRefCuenta\(datos, "cuenta"/.test(src)
         && /reescribirRefCuenta\(datos, "cuentaOrigen"/.test(src)

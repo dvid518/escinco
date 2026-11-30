@@ -91,6 +91,25 @@
     pointer-events: none;
 }
 
+/* Transición suave para el contenido de las cards al actualizar de esqueleto a datos */
+.dashboard [data-dashboard-card] {
+    transition: opacity 0.2s ease;
+}
+
+.dashboard [data-dashboard-card] > * {
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+/* Los esqueletos se desvanecen suavemente al ser reemplazados */
+.dashboard .skeleton {
+    transition: opacity 0.2s ease;
+}
+
+.dashboard .skeleton.oculto {
+    opacity: 0;
+    pointer-events: none;
+}
+
 .dashboard-column {
     display: flex;
     min-width: 0;
@@ -487,8 +506,6 @@ body.dashboard-card-dragging * {
     outline-offset: 2px;
 }
 
-/* El toggle ocupa todo el ancho disponible del card (respetando el padding) y
-   reparte sus opciones a partes iguales, como el de periodos del gráfico. */
 .patrimonio-divisas {
     box-sizing: border-box;
     width: 100%;
@@ -531,6 +548,7 @@ body.dashboard-card-dragging * {
     border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
+    color: var(--textSecondary);
     gap: 6px;
 }
 
@@ -544,7 +562,6 @@ body.dashboard-card-dragging * {
 
 .patrimonio-desglose-etiqueta {
     font-size: 12px;
-    color: var(--textSecondary);
     white-space: nowrap;
 }
 
@@ -565,7 +582,9 @@ body.dashboard-card-dragging * {
 /* Con las cifras ocultas, el canvas del gráfico no puede enmascarar sus
    números: se oculta y se avisa. */
 .dashboard.valores-ocultos .grafico-container-dashboard canvas {
-    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    pointer-events: none;
 }
 
 .dashboard.valores-ocultos .grafico-container-dashboard::after {
@@ -726,9 +745,6 @@ body.dashboard-card-dragging * {
     border-radius: 10px;
 }
 
-/* Niveles de resaltado de patrimonio. Las mismas reglas sirven para el card del
-   dashboard y para su versión en el editor de cards, aplicadas solo al
-   contenedor de cada una. */
 .patrimonio-card.resaltado-1,
 .editor-card[data-card="patrimonio"].resaltado-1 {
     background-color: var(--lightHover);
@@ -742,23 +758,39 @@ body.dashboard-card-dragging * {
     --shadow: var(--lightSlateGrey);
 }
 
-/* El card del editor no usa --lightBorder; replica el borde del card real. */
 .editor-card[data-card="patrimonio"].resaltado-2 {
     border-color: var(--lightGraphite);
 }
 
 .patrimonio-card.resaltado-2 .card-title,
 .editor-card[data-card="patrimonio"].resaltado-2 .editor-card-titulo {
-    color: var(--textAlt);
+    color: var(--borderAlt);
 }
 
 .patrimonio-card.resaltado-2 #patrimonio-valor {
     color: var(--positiveAlt);
 }
 
-.patrimonio-card.resaltado-2 .card-sub {
-    color: var(--surface);
+.patrimonio-card.resaltado-2 .patrimonio-ojo {
+    background-color: var(--blurBackground);
+    color: var(--text);
+}
+
+.patrimonio-card.resaltado-2 .patrimonio-ojo:hover {
+    background-color: var(--borderAlt);
+}
+
+.patrimonio-card.resaltado-2 .patrimonio-desglose {
+    color: var(--textAlt);
     border-top: 1px solid var(--surface);
+}
+
+.patrimonio-card.resaltado-2 .patrimonio-desglose-valor {
+    color: var(--textAlt);
+}
+
+.patrimonio-card.resaltado-2 .patrimonio-desglose-valor.negative {
+    color: var(--negativeAlt);
 }
 
 .patrimonio-card .card-header {
@@ -968,47 +1000,45 @@ body.dashboard-card-dragging * {
     padding: 4px 8px;
 }
 
-/* El toggle de las cards Gastado/Ingresado/Balance/Ahorro va DENTRO de la
-   cabecera, debajo del título, a todo el ancho de la card y por encima del
-   valor.
-
-   Antes era un hermano del `.card-header` en `align-self: flex-start` con
-   márgenes negativos: al comprimirse la card quedaba montado sobre la cifra y
-   además separado del título. Como cabecera es una columna (título + toggle),
-   la posición depende solo del orden de los elementos. */
+/* Cards Gastado/Ingresado/Balance/Ahorro: mismo orden que patrimonio 1x1
+   (título → valor → toggle grupo → detalle opcional). */
 .metric-card .card-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    margin-bottom: 12px;
+    /* header vuelve a ser fila simple: solo título */
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 8px;
 }
 
 .metric-card .card-header .card-title {
     margin-bottom: 0;
 }
 
-/* El grupo dentro de la cabecera manda sobre el ancho de la regla general
-   `.grafico-periodos { width: 100% }`: aquí es el ancho de la card menos el
-   padding, que es justo lo que se busca. */
-.metric-card .card-header .grafico-periodos {
-    margin: 0;
+/* Toggle group después del valor, igual que .patrimonio-divisas */
+.metric-card .periodo-flujo {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 12px;
+    flex-wrap: nowrap;
+    justify-content: stretch;
 }
 
-/* 12px y 6px de padding lateral: la card es estrecha y ahora son CINCO
-   opciones ("7D 30D 90D 1A Todo"), que con el padding de 16px se montaban en
-   dos filas. El hover no cambia el padding (ver .toggle-option en
-   configuracion.css): reafirma aquí para que las cards no dependan del orden
-   de carga de las hojas. */
-.metric-card .grafico-periodos .toggle-option {
-    padding: 4px 6px;
+.metric-card .periodo-flujo .toggle-option {
+    flex: 1 1 0;
     min-width: 0;
+    padding: 4px 6px;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 12px;
 }
 
-.metric-card .grafico-periodos .toggle-option:hover,
-.metric-card .grafico-periodos .toggle-option:hover:not(.active) {
+.metric-card .periodo-flujo .toggle-option:hover,
+.metric-card .periodo-flujo .toggle-option:hover:not(.active) {
     padding: 4px 6px;
 }
+
+/* El detalle (card-sub) se empuja al final con margin-top: auto (ya definido) */
 
 .grafico-estado {
     position: absolute;
@@ -1931,7 +1961,7 @@ body.dashboard-card-dragging * {
 }
 
 .movimientos-lista .movimiento-item:hover {
-    box-shadow: inset 0 0 10px var(--shadow);
+    box-shadow: inset 0 0 24px var(--shadow);
     background-color: var(--lightHover);
 }
 

@@ -1,0 +1,242 @@
+/* ============================================
+   ESQUELETOS · ESTADOS DE CARGA
+   Reutilizados por varias vistas (dashboard, cuentas, configuración,
+   sidebar). Variables propias: --skeleton-base, --skeleton-highlight.
+   ============================================ */
+
+.skeleton-list,
+.skeleton-panel-list,
+.skeleton-settings,
+.skeleton-dashboard-list {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.skeleton-item {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 62px;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    border: 1px solid var(--border);
+    border-radius: 40px;
+    background: var(--surface);
+}
+
+.skeleton-lines {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.skeleton-line,
+.skeleton-circle,
+.skeleton-pill,
+.skeleton-text,
+.skeleton-sidebar-icon,
+.skeleton-grafico-bloque {
+    display: block;
+    overflow: hidden;
+    background-color: var(--skeleton-base);
+    background-image: linear-gradient(100deg, transparent 20%, var(--skeleton-highlight) 50%, transparent 80%);
+    background-repeat: no-repeat;
+    background-size: 220% 100%;
+    animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+.skeleton-line {
+    width: 100%;
+    height: 10px;
+    border-radius: 40px;
+}
+
+.skeleton-line-short { width: 35%; }
+.skeleton-line-medium { width: 58%; }
+.skeleton-line-wide { width: 82%; }
+.skeleton-line-value { width: 72px; flex: 0 0 72px; }
+.skeleton-line-value-large { width: min(150px, 70%); height: 24px; }
+
+.skeleton-circle { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%; }
+.skeleton-circle-large { width: 52px; height: 52px; flex-basis: 52px; }
+
+.skeleton-pill { width: 52px; height: 24px; flex: 0 0 52px; border-radius: 40px; }
+.skeleton-text { width: 100%; height: 12px; border-radius: 40px; }
+.skeleton-value { width: min(120px, 70%); height: 26px; }
+.skeleton-value-large { width: min(170px, 75%); height: 30px; }
+
+.skeleton-badge .skeleton-text,
+.badge .skeleton-text {
+    width: 22px;
+    height: 10px;
+}
+
+.skeleton-panel {
+    display: flex;
+    width: 100%;
+    min-height: 0;
+    flex: 1;
+    gap: 20px;
+}
+
+.skeleton-panel-info {
+    display: flex;
+    flex: 1 1 45%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 24px;
+    border: 1px solid var(--border);
+    border-radius: 25px;
+    background: var(--surface);
+}
+
+.skeleton-panel-list {
+    flex: 1 1 55%;
+    min-width: 0;
+    padding: 4px;
+}
+
+.skeleton-panel.info-derecha .skeleton-panel-list { order: 0; }
+.skeleton-panel.info-derecha .skeleton-panel-info { order: 1; }
+
+.skeleton-setting {
+    display: flex;
+    min-height: 78px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--border);
+}
+
+.skeleton-dashboard-list { gap: 8px; }
+.skeleton-dashboard-list .skeleton-item {
+    box-sizing: border-box;
+    height: 44px;
+    min-height: 44px;
+    padding: 10px 14px;
+}
+.skeleton-dashboard-list .skeleton-circle { display: none; }
+.skeleton-dashboard-list-estrategias .skeleton-item { height: 64px; }
+.skeleton-dashboard-list .skeleton-line-value {
+    width: 54px;
+    flex-basis: 54px;
+}
+
+.skeleton-sidebar {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 6px;
+}
+#sidebar:hover .skeleton-sidebar { gap: 10px; }
+
+.skeleton-sidebar-item {
+    box-sizing: border-box;
+    display: flex;
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    border-radius: 40px;
+}
+
+.skeleton-sidebar-icon {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    border-radius: 6px;
+}
+
+.skeleton-sidebar-line { width: 70%; max-width: 22ch; }
+
+.sidebar-wrap.sidebar-colapsado .skeleton-sidebar-item {
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+}
+.sidebar-wrap.sidebar-colapsado .skeleton-sidebar-line { display: none; }
+
+.skeleton-chart { width: 100%; height: 100%; }
+.skeleton-grafico-bloque {
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
+}
+
+.skeleton-exchange { width: 180px; max-width: 100%; }
+.skeleton-totals .skeleton-item {
+    min-height: 38px;
+    padding: 8px 12px;
+}
+.skeleton-totals .skeleton-circle,
+.skeleton-totals .skeleton-line-value { display: none; }
+
+.configuracion-cargando[hidden] { display: none; }
+
+.loading {
+    visibility: hidden;
+    transition: visibility 0.3s ease;
+}
+
+/* Logo loading visible aunque body tenga visibility: hidden */
+body.loading .logo-loading {
+    visibility: visible;
+    opacity: 1;
+}
+
+@keyframes skeleton-shimmer {
+    from { background-position: 180% 0; }
+    to { background-position: -80% 0; }
+}
+
+/* ============================================
+   LOGO LOADING — Pantalla negra con logo centrado que gira
+   ============================================ */
+.logo-loading {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.4s ease;
+}
+
+.logo-loading svg {
+    width: 64px;
+    height: 64px;
+    color: var(--text, #fff);
+}
+
+/* Cuando body.loading está activo, el logo-loading se muestra centrado */
+body.loading .logo-loading {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* Logo desapareciendo al terminar la carga */
+.logo-loading.desapareciendo {
+    opacity: 0;
+    visibility: hidden;
+}
+
+/* Animación de giro del logo de carga */
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}

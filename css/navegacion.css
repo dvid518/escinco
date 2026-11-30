@@ -42,12 +42,12 @@
 .logo-texto #logo {
     width: 32px;
     height: 32px;
-    transition: transform 0.3s ease, stroke 0.3s ease;
+    transition: all 0.3s ease;
     display: block;
 }
 
 .logo-container:hover #logo {
-    stroke: var(--border);
+    color: var(--border);
     transform: rotate(72deg);
 }
 
@@ -126,8 +126,8 @@
 }
 
 .user-container:hover {
-    width: 60px;
-    transform: scale(1.02);
+    transform: scale(1.05);
+    border: 1px solid var(--border);
 }
 
 .user-container:hover #conf-icon {
@@ -167,7 +167,11 @@
     gap: 6px;
     flex-shrink: 0;
     max-height: 100%;
-    transition: width 0.3s ease, min-width 0.3s ease;
+    transition: all 0.3s ease;
+}
+
+#sidebar:hover {
+    gap: 10px;
 }
 
 #sidebar button {
@@ -180,7 +184,7 @@
     font-size: 14px;
     cursor: pointer;
     flex-shrink: 0;
-    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    transition: all 0.3s ease;
 }
 
 #sidebar button:hover, #sidebar button.act {
@@ -191,6 +195,7 @@
 #sidebar button:hover {
     --glow: inset 0 0 24px var(--shadow);
     border-color: var(--border);
+    padding: 14px 16px;
 }
 
 #sidebar button:active {
@@ -239,18 +244,9 @@
 .sidebar-wrap #sidebar {
     min-width: 0;
     flex: 1;
-    /* min-height: 0 es lo que permite que la lista scrollee en vez de crecer:
-       sin él, un flex item no baja de su altura de contenido y se sale de la
-       caja en lugar deOverflow. Con esto, el scroll termina justo encima del
-       botón de colapsar, que es un hermano más abajo del mismo .sidebar-wrap. */
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    /* Un contenedor con scroll recorta TODO el paint de sus hijos (incluido el
-       glow de los botones .glass, que va en su ::after) a su padding box. Con
-       `padding: 2px 0` no había aire y el glow salía cortado en seco por los
-       bordes del sidebar. Le damos margen y lo compensamos con márgenes
-       negativos + más ancho para que los botones conserven el ancho de antes. */
     box-sizing: border-box;
     width: calc(100% + 16px);
     margin-inline: -8px;
@@ -260,13 +256,9 @@
 .sidebar-wrap #sidebar button {
     min-height: var(--sidebar-btn);
     gap: 10px;
-    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    transition: all 0.3s ease;
 }
 
-/* Padding-left SOLO cuando el sidebar está extendido.
-   Ojo: .sidebar-colapsado vive en el .sidebar-wrap, no en el botón.
-   Sin transición de padding: el cambio de geometría en hover producía un
-   salto con la sombra del ::after entrecortada al hacer clic. */
 .sidebar-wrap:not(.sidebar-colapsado) #sidebar button.act {
     padding-left: 20px;
 }
@@ -449,15 +441,17 @@
 }
 
 .lastbar .variable,
-.lastbar .persistente {
+.lastbar .persistente,
+.lastbar .drov {
     display: flex;
     align-items: center;
     gap: 5px;
-    transition: all 0,3s ease;
+    transition: all 0.3s ease;
 }
 
 .lastbar:hover .variable,
-.lastbar:hover .persistente {
+.lastbar:hover .persistente,
+.lastbar:hover .drov {
     gap: 8px;
 }
 
@@ -466,6 +460,26 @@
     display: flex;
     flex-direction: row;
     transition: all 0.3s ease;
+}
+
+.lastbar .drov {
+    height: inherit;
+    display: flex;
+    flex-direction: row;
+    transition: all 0.3s ease;
+}
+
+.lastbar .item svg {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+/* Transición suave entre íconos del ojo de patrimonio y del tema */
+.patrimonio-ojo svg,
+#lastbar-item-tema svg,
+#lastbar-item-drov svg {
+    transition: opacity 0.15s ease;
 }
 
 .lastbar .item:hover {
@@ -478,16 +492,17 @@
 }
 
 .lastbar-tooltip {
-    position: fixed;
+    position: absolute;
     z-index: 3000;
+    left: 50%;
+    top: 0;
+    transform: translate(-50%, -100%);
     visibility: hidden;
     opacity: 0;
     padding: 6px 12px;
     border-radius: 30px;
     color: var(--text);
     border: 1px solid var(--lightBorder);
-    left: var(--tooltip-left, 0);
-    top: var(--tooltip-top, 0);
     --glow: inset 0 0 10px var(--shadow);
     --blur-frosted: 14px;
     background-color: var(--glass-frosted);
@@ -495,14 +510,14 @@
     white-space: nowrap;
     pointer-events: none;
     user-select: none;
-    transform: translate(-50%, calc(-100% + 8px));
     will-change: transform, opacity;
+    transition: transform 0.15s ease, opacity 0.15s ease, visibility 0.15s;
 }
 
 .lastbar-tooltip.visible {
     visibility: visible;
     opacity: 1;
-    transform: translate(-50%, -100%);
+    transform: translate(-50%, -120%);
     transition-delay: 0s;
 }
 

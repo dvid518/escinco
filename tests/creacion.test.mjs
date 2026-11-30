@@ -18,8 +18,13 @@ export default async function ejecutar(t = nuevoReporter("creacion")) {
         escritos.push(doc)
         return doc
     }
+    async function crearSubcuentaConLock({ familiaRootId, datosCuenta }) {
+        const doc = { id: `doc${++contador}`, ...datosCuenta, padreId: familiaRootId }
+        escritos.push(doc)
+        return { cuentaId: doc.id }
+    }
 
-    const crear = new Function("crearCuenta", "normalizarNombre", `return (${extraerFuncion(src, "crearCuentaConSubcuentas")})`)(crearCuenta, normalizarNombre)
+    const crear = new Function("crearCuenta", "crearSubcuentaConLock", "normalizarNombre", `return (${extraerFuncion(src, "crearCuentaConSubcuentas")})`)(crearCuenta, crearSubcuentaConLock, normalizarNombre)
 
     const base = { nombre: "BBVA", tipo: "broker", estado: "activa", esPatrimonio: true, orden: 3 }
 

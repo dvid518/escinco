@@ -83,6 +83,15 @@ service cloud.firestore {
     function ifPresenteNumeroONulo(data, campo)   { return !(campo in data) || esNumeroONulo(data[campo]); }
     function ifPresenteTimestampONulo(data, campo){ return !(campo in data) || esTimestampONulo(data[campo]); }
 
+    // Campos de eliminación lógica: solo el backend (Admin SDK) puede
+    // escribirlos. El cliente nunca debe tocarlos.
+    function ifPresenteTimestampONuloEliminacion(data, campo){
+      return !(campo in data) || esTimestampONulo(data[campo]);
+    }
+    function ifPresenteTextoONuloEliminacion(data, campo){
+      return !(campo in data) || esTextoONulo(data[campo]);
+    }
+
     // Color de una etiqueta del catálogo: claves fijas de la paleta (null si
     // no lleva). Las claves mapean a variables del tema en css/style.css
     // (--etiqueta-*), así que nadie puede colar un hex arbitrario.
@@ -159,7 +168,11 @@ service cloud.firestore {
         && ifPresenteTextoONulo(data, 'padreId')
         && ifPresenteTextoONulo(data, 'uid')
         && (('subcuentas' in data) ? esMapa(data.subcuentas) : true)
-        && ifPresenteBool(data, 'esAbstracta');
+        && ifPresenteBool(data, 'esAbstracta')
+        // Campos de eliminación lógica: solo el backend los escribe
+        && ifPresenteTimestampONuloEliminacion(data, 'eliminadoEn')
+        && ifPresenteTimestampONuloEliminacion(data, 'eliminacionDefinitivaEn')
+        && ifPresenteTextoONuloEliminacion(data, 'grupoEliminacionId');
     }
 
     // ==========================================================
@@ -195,7 +208,9 @@ service cloud.firestore {
             // Subcuentas por divisa: { habilitadas: [ ... ] }
             'subcuentas',
             // Padre abstracto: clase base sin divisa ni saldo propios.
-            'esAbstracta'
+            'esAbstracta',
+            // Eliminación lógica (solo escritura backend vía callable).
+            'eliminadoEn', 'eliminacionDefinitivaEn', 'grupoEliminacionId'
           ])
           && request.resource.data.keys().hasAll(['tipo', 'moneda', 'saldoInicial', 'estado', 'esPatrimonio', 'orden'])
           // Tipos y presencia de los campos comunes a create y update: una sola
@@ -212,9 +227,32 @@ service cloud.firestore {
 
         allow update: if esPropietario(uid)
           // Misma validación de tipos que el create (DEUDA-012).
-          && validarCamposCuenta(request.resource.data);
+          && validarCamposCuenta(request.resource.data)
+          // El cliente NO puede escribir los campos de eliminación lógica:
+          // solo el callable backend (Admin SDK) puede tocarlos.
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'eliminadoEn', 'eliminacionDefinitivaEn', 'grupoEliminacionId'
+          ])
+          // El cliente NO puede pasar una cuenta a estado "eliminada" directamente.
+          // Solo el callable backend puede marcar una cuenta como eliminada.
+          && !(request.resource.data.estado == "eliminada" && resource.data.estado != "eliminada");
 
-        allow delete: if esPropietario(uid);
+        // El cliente NUNCA puede borrar cuentas directamente. Solo el
+        // scheduler backend (Admin SDK) elimina físicamente tras el período
+        // de gracia de cinco días.
+        allow delete: if false;
+      }
+
+      // --------------------------------------------------------
+      // CUENTAS HISTÓRICAS (snapshots de identidad para nombres de cuenta
+      // tras eliminación física). Solo lectura para el cliente; escritura
+      // exclusiva del backend vía Admin SDK.
+      // --------------------------------------------------------
+      match /cuentasHistoricas/{documentId} {
+        allow read: if esPropietario(uid);
+        allow create: if false;
+        allow update: if false;
+        allow delete: if false;
       }
 
       // --------------------------------------------------------

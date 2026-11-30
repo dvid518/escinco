@@ -1,14 +1,17 @@
 import {
-    crearCuenta,
     obtenerCuenta,
     obtenerCuentas,
     actualizarCuenta,
     restaurarDocumento,
+    crearSubcuentaConLock,
+    aplicarCambioSaldoConLock,
     db,
     doc,
     collection,
     writeBatch,
-    serverTimestamp
+    serverTimestamp,
+    deleteDoc,
+    updateDoc
 } from "../../firebase/firestore.js"
 import { TIPOS_MOVIMIENTO, CONFIG_MOVIMIENTOS } from "../../constants/tiposMovimiento.js"
 import { getFechaHoy } from "../core/fechas.js"
@@ -30,12 +33,11 @@ function normalizarFechaFutura(datos) {
 // ============================================
 // BATCH DE SALDOS (movimiento + cuentas afectadas)
 // ============================================
-// `writeBatch` agrupa la creación del movimiento y la actualización de
-// saldos/deudas en una sola operación atómica de Firestore: si falla
-// cualquiera de las escrituras, no queda nada aplicado. Los saldos se leen
-// antes con `obtenerCuenta` y se acumulan como `update` en el batch.
+// Los cambios de saldo/deuda se aplican vía callable transaccional
+// `aplicarCambioSaldoConLock` que coordina con el lock de eliminación.
+// Ver firebase/firestore.js y functions/index.js.
 
-async function aplicarSaldosBatch(batch, uid, tipo, datos) {
+async function _aplicarSaldosBatch(batch, uid, tipo, datos) {
     switch (tipo) {
         case TIPOS_MOVIMIENTO.INGRESO: {
             const cuenta = await obtenerCuenta(uid, datos.cuenta)
@@ -151,7 +153,7 @@ async function aplicarSaldosBatch(batch, uid, tipo, datos) {
     }
 }
 
-async function revertirSaldosBatch(batch, uid, tipo, datos) {
+async function _revertirSaldosBatch(batch, uid, tipo, datos) {
     switch (tipo) {
         case TIPOS_MOVIMIENTO.INGRESO: {
             const cuenta = await obtenerCuenta(uid, datos.cuenta)
@@ -267,6 +269,65 @@ async function revertirSaldosBatch(batch, uid, tipo, datos) {
     }
 }
 
+/**
+ * Calcula los cambios de saldo/deuda para un tipo de movimiento.
+ * @param {string} tipo - Tipo de movimiento
+ * @param {Object} datos - Datos del movimiento
+ * @returns {Array<{cuentaId, campo, delta}>} Array de cambios a aplicar
+ */
+function calcularCambiosSaldo(tipo, datos) {
+    const cambios = []
+    switch (tipo) {
+        case TIPOS_MOVIMIENTO.INGRESO:
+            cambios.push({ cuentaId: datos.cuenta, campo: "saldoInicial", delta: Number(datos.monto) })
+            break
+        case TIPOS_MOVIMIENTO.GASTO: {
+            const cuenta = datos.tipo === "credito" ? "deuda" : "saldoInicial"
+            const delta = datos.tipo === "credito" ? Number(datos.monto) : -Number(datos.monto)
+            cambios.push({ cuentaId: datos.cuenta, campo: cuenta, delta })
+            break
+        }
+        case TIPOS_MOVIMIENTO.TRANSFERENCIA: {
+            const { origen, destino } = montosDeTransferencia(datos)
+            cambios.push({ cuentaId: datos.cuentaOrigen, campo: "saldoInicial", delta: -origen })
+            cambios.push({ cuentaId: datos.cuentaDestino, campo: "saldoInicial", delta: destino })
+            break
+        }
+        case TIPOS_MOVIMIENTO.CAMBIO_DIVISA:
+            cambios.push({ cuentaId: datos.cuentaOrigen, campo: "saldoInicial", delta: -Number(datos.montoOrigen) })
+            cambios.push({ cuentaId: datos.cuentaDestino, campo: "saldoInicial", delta: Number(datos.montoDestino) })
+            break
+        case TIPOS_MOVIMIENTO.COMPRA_ACTIVO:
+        case TIPOS_MOVIMIENTO.P2P_COMPRA: {
+            if (!datos.cuenta) break
+            const total = (Number(datos.cantidad) * Number(datos.precio)) + (Number(datos.comision) || 0)
+            const campo = datos.tipo === "credito" ? "deuda" : "saldoInicial"
+            const delta = datos.tipo === "credito" ? total : -total
+            cambios.push({ cuentaId: datos.cuenta, campo, delta })
+            break
+        }
+        case TIPOS_MOVIMIENTO.VENTA_ACTIVO:
+        case TIPOS_MOVIMIENTO.P2P_VENTA: {
+            if (!datos.cuenta) break
+            const total = (Number(datos.cantidad) * Number(datos.precio)) - (Number(datos.comision) || 0)
+            cambios.push({ cuentaId: datos.cuenta, campo: "saldoInicial", delta: total })
+            break
+        }
+        case TIPOS_MOVIMIENTO.COMPRA_TARJETA:
+            cambios.push({ cuentaId: datos.cuenta, campo: "deuda", delta: Number(datos.monto) })
+            break
+        case TIPOS_MOVIMIENTO.PAGO_TARJETA:
+            cambios.push({ cuentaId: datos.tarjeta, campo: "deuda", delta: -Number(datos.monto) })
+            cambios.push({ cuentaId: datos.cuentaOrigen, campo: "saldoInicial", delta: -Number(datos.monto) })
+            break
+        case TIPOS_MOVIMIENTO.ERROR:
+            const delta = datos.operacion === "sumar" ? Number(datos.monto) : -Number(datos.monto)
+            cambios.push({ cuentaId: datos.cuenta, campo: "saldoInicial", delta })
+            break
+    }
+    return cambios
+}
+
 // ============================================
 // REGISTRAR MOVIMIENTO
 // ============================================
@@ -303,8 +364,7 @@ export async function registrarMovimiento(uid, tipo, datos) {
     await ajustarPagoDeTarjeta(uid, tipoFinal, datos)
     await validarTransferencia(uid, tipoFinal, datos)
 
-    // Movimiento + saldos/deudas afectadas en una sola operación atómica de
-    // Firestore (writeBatch): si falla cualquiera, no queda nada aplicado.
+    // 1. Crear movimiento SIN saldos en batch local
     const batch = writeBatch(db)
     const refMovimiento = doc(collection(db, "usuarios", uid, "movimientos"))
     batch.set(refMovimiento, {
@@ -312,13 +372,28 @@ export async function registrarMovimiento(uid, tipo, datos) {
         ...datos,
         fechaRegistro: serverTimestamp()
     })
-    await aplicarSaldosBatch(batch, uid, tipoFinal, datos)
     await batch.commit()
 
-    const movimiento = { id: refMovimiento.id, tipo: tipoFinal, ...datos }
+    const movimientoId = refMovimiento.id
 
-    cacheCapa.invalidar(uid, "cuentas")
-    cacheCapa.invalidar(uid, "movimientos")
+    try {
+        // 2. Calcular cambios de saldo y aplicar vía callable transaccional
+        const cambiosSaldo = calcularCambiosSaldo(tipoFinal, datos)
+        if (cambiosSaldo.length > 0) {
+            await aplicarCambioSaldoConLock(uid, cambiosSaldo)
+        }
+
+        // 3. Invalidar caches
+        cacheCapa.invalidar(uid, "cuentas")
+        cacheCapa.invalidar(uid, "movimientos")
+    } catch (error) {
+        // Compensación: eliminar movimiento si falló actualización de saldos
+        await deleteDoc(refMovimiento)
+        cacheCapa.invalidar(uid, "movimientos")
+        throw error
+    }
+
+    const movimiento = { id: movimientoId, tipo: tipoFinal, ...datos }
 
     // 2b. Si un movimiento cambió la deuda de una tarjeta, avisar al cruzar un umbral.
     await evaluarCreditosYNotificar(uid)
@@ -395,11 +470,10 @@ async function sincronizarSubcuentaExchange(uid, tipo, datos) {
     // No hay pestaña para esa cripto: se crea al comprar. Una venta sin
     // pestaña previa no tiene sentido y no crea nada.
     if (esVenta) return
-    await crearCuenta(uid, {
+    await crearSubcuentaConLock(uid, cuenta.id, {
         tipo: "exchange",
         moneda: simbolo,
         saldoInicial: cantidad,
-        padreId: cuenta.id,
         estado: "activa",
         esPatrimonio: false,
         orden: (cuenta.orden ?? 0) + hermanas.length + 1
@@ -485,20 +559,24 @@ export async function actualizarMovimiento(uid, movimientoId, movimientoOriginal
 
     const metaVinculada = await resolverMetaDeMovimiento(uid, movimientoOriginal)
 
-    // Revertir saldos originales + aplicar nuevos + actualizar el documento
-    // en un solo writeBatch atómico.
-    const batchU = writeBatch(db)
-    await revertirSaldosBatch(batchU, uid, movimientoOriginal.tipo, movimientoOriginal)
-    await aplicarSaldosBatch(batchU, uid, tipoFinal, datos)
-    batchU.update(
-        doc(db, "usuarios", uid, "movimientos", movimientoId),
-        {
-            tipo: tipoFinal,
-            ...datos,
-            ...(metaVinculada ? { metaId: metaVinculada.id } : {})
-        }
-    )
-    await batchU.commit()
+    // Calcular deltas: revertir original + aplicar nuevo
+    const cambiosRevertir = calcularCambiosSaldo(movimientoOriginal.tipo, movimientoOriginal).map(c => ({
+        ...c, delta: -c.delta
+    }))
+    const cambiosAplicar = calcularCambiosSaldo(tipoFinal, datos)
+    const todosCambios = [...cambiosRevertir, ...cambiosAplicar]
+
+    // Aplicar cambios de saldo vía callable transaccional
+    if (todosCambios.length > 0) {
+        await aplicarCambioSaldoConLock(uid, todosCambios)
+    }
+
+    // Actualizar documento del movimiento
+    await updateDoc(doc(db, "usuarios", uid, "movimientos", movimientoId), {
+        tipo: tipoFinal,
+        ...datos,
+        ...(metaVinculada ? { metaId: metaVinculada.id } : {})
+    })
 
     // Fuera del batch: posición y metas (no tocan dinero de cuentas).
     if (esMovimientoDeActivo(tipoFinal)) {
@@ -527,12 +605,18 @@ export async function actualizarMovimiento(uid, movimientoId, movimientoOriginal
 // Revierte el efecto del movimiento (saldos + posición) y borra el doc.
 
 export async function eliminarMovimiento(uid, m) {
-    // Revertir saldos y borrar el documento en un solo writeBatch: si algo
-    // falla, no queda medio borrado ni saldos desajustados.
-    const batch = writeBatch(db)
-    await revertirSaldosBatch(batch, uid, m.tipo, m)
-    batch.delete(doc(db, "usuarios", uid, "movimientos", m.id))
-    await batch.commit()
+    // Calcular cambios de saldo inversos
+    const cambiosRevertir = calcularCambiosSaldo(m.tipo, m).map(c => ({
+        ...c, delta: -c.delta
+    }))
+
+    // Aplicar cambios de saldo vía callable transaccional
+    if (cambiosRevertir.length > 0) {
+        await aplicarCambioSaldoConLock(uid, cambiosRevertir)
+    }
+
+    // Borrar documento del movimiento
+    await deleteDoc(doc(db, "usuarios", uid, "movimientos", m.id))
 
     await revertirPosicion(uid, m)
     await revertirAporteMeta(uid, m)

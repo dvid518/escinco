@@ -86,9 +86,11 @@ export async function obtenerPosicionesConValor(uid, divisaObjetivo = null) {
     posiciones.forEach(pos => {
         const divisaPos = pos.divisa || "usd"
 
-        // valorTotal de la posición (en su divisa nativa)
-        const valorNativo = pos.valorTotal || 0
-        const gananciaNativa = pos.ganancia || 0
+        // valorTotal de la posición (en su divisa nativa) = cantidad × precio promedio.
+        // El modelo Posicion no almacena valorTotal; se deriva aquí para que la suma
+        // de la card Inversiones 1x1 no quede siempre en 0.
+        const valorNativo = (Number(pos.cantidad) || 0) * (Number(pos.precioPromedio) || 0)
+        const gananciaNativa = 0
 
         // Convertir a la divisa objetivo
         valorTotal += convertirMonto(valorNativo, divisaPos, objetivo)

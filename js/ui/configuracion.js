@@ -391,7 +391,6 @@ function abrirModalConfigurarPassword() {
         titulo: "Configurar contraseña",
         contenido: contenidoDesdeTemplate("tpl-form-password", {
             valores: {
-                form: "form-config-password",
                 "etiqueta-confirmar": "Confirmar contraseña"
             }
         }),
@@ -437,7 +436,6 @@ function abrirModalCambiarPassword() {
         titulo: "Cambiar contraseña",
         contenido: contenidoDesdeTemplate("tpl-form-password", {
             valores: {
-                form: "form-cambiar-password",
                 "etiqueta-confirmar": "Confirmar nueva contraseña"
             }
         }),
@@ -780,6 +778,15 @@ function configurarDetectorCambios() {
             el.addEventListener("change", () => {
                 marcarCambioNuevo()
                 actualizarEstadoGuardar()
+                // Aplicar inmediatamente la clase CSS a los listings de movimiento
+                // cuando se cambie el switch "acciones-siempre-visibles"
+                if (id === "acc-acciones-siempre-visibles") {
+                    const siempre = sesion.getPreferencias()?.accesibilidad?.accionesSiempreVisibles === true
+                    const lista = document.getElementById("lista-movimientos")
+                    const listaCuenta = document.getElementById("lista-movimientos-cuenta")
+                    if (lista) lista.classList.toggle("acciones-siempre-visibles", siempre)
+                    if (listaCuenta) listaCuenta.classList.toggle("acciones-siempre-visibles", siempre)
+                }
             })
         }
     })
@@ -1196,11 +1203,17 @@ function configurarModoConfiguracion() {
             if (opt.dataset.configModo === activo) return
             opciones.forEach(o => o.classList.remove("active"))
             opt.classList.add("active")
+            // Persistir el cambio inmediatamente (no esperar a dar "Guardar")
+            const nuevoModo = opt.dataset.configModo === "modal"
+            const prefsActuales = sesion.getPreferencias()
+            if (!prefsActuales) return
+            prefsActuales.accesibilidad = prefsActuales.accesibilidad || {}
+            prefsActuales.accesibilidad.configComoPagina = !nuevoModo // false = panel, true = modal
+            sesion.setPreferencias(prefsActuales)
+            // El cambio queda guardado en sesión; los próximos reads a configComoPagina()
+            // devolverán el nuevo valor inmediatamente.
             marcarCambioNuevo()
             actualizarEstadoGuardar()
-            // No se persiste al instante: la pantalla tiene su propio Guardar.
-            // Mientras tanto el engranaje sigue con el modo viejo, que es lo
-            // coherente con el resto de cambios de esta pantalla.
         })
     })
 }

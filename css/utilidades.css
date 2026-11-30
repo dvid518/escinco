@@ -1,0 +1,127 @@
+/* ============================================
+   UTILITARIAS
+   ============================================ */
+
+/* Texto */
+.text-secondary {
+   color: var(--textSecondary); 
+}
+
+.text-muted {
+   opacity: 0.7; 
+}
+
+.text-positive {
+   color: var(--positive); 
+}
+
+.text-negative {
+   color: var(--negative); 
+}
+
+.text-sm {
+   font-size: 12px; 
+}
+
+.text-xs {
+   font-size: 11px; 
+}
+
+.text-md {
+   font-size: 13px; 
+}
+
+.text-center {
+   text-align: center; 
+}
+
+.text-mono {
+   font-family: var(--font-secondary); 
+}
+
+.text-medium {
+   font-weight: 500; 
+}
+
+.text-semibold {
+   font-weight: 600; 
+}
+
+/* Layout */
+.flex {
+   display: flex;
+}
+
+.flex-col {
+   display: flex;
+   flex-direction: column;
+}
+
+.flex-between {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+}
+
+.flex-center {
+   display: flex;
+   justify-content: center;
+   align-items: center;
+}
+
+.flex-wrap {
+   flex-wrap: wrap;
+}
+
+.flex-1 {
+   flex: 1; min-width: 0;
+}
+
+.flex-shrink-0 {
+   flex-shrink: 0;
+}
+
+/* Espaciado */
+.gap-xs {
+   gap: 4px;
+}
+
+.gap-sm {
+   gap: 8px;
+}
+
+.gap-md {
+   gap: 12px;
+}
+
+.gap-lg {
+   gap: 16px;
+}
+
+.gap-xl {
+   gap: 20px;
+}
+
+.mb-0 {
+   margin-bottom: 0;
+}
+
+.mb-sm {
+   margin-bottom: 8px;
+}
+
+.mb-md {
+   margin-bottom: 12px;
+}
+
+.mb-lg {
+   margin-bottom: 20px;
+}
+
+.mt-sm {
+   margin-top: 8px;
+}
+
+.mt-md {
+   margin-top: 12px;
+}

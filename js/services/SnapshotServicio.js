@@ -50,7 +50,7 @@ export async function calcularPatrimonio(uid) {
     }
 
     cuentas.forEach(c => {
-        if (c.estado === "archivada") return
+        if (c.estado === "archivada" || c.estado === "eliminada") return
         // Padre abstracto: clase base sin saldo; pesan sus hijas.
         if (c.esAbstracta === true) return
 

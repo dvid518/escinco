@@ -8,7 +8,7 @@
     <base href="/">
     <meta charset='utf-8'>
     <meta http-equiv='X-UA-Compatible' content='IE=edge'>
-    <title>escinco | Demo interactiva</title>
+    <title>escinco. | Demo</title>
     <meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>
     <meta name="view-transition" content="same-origin">
     <meta name="description"
@@ -21,6 +21,9 @@
 
     <!-- Estilos del armazón (shell) + estilos propios de la demo. -->
     <link rel='stylesheet' type='text/css' media='screen' href='css/style.css'>
+<link rel='stylesheet' type='text/css' media='screen' href='css/esqueletos.css'>
+<link rel='stylesheet' type='text/css' media='screen' href='css/fondo.css'>
+<link rel='stylesheet' type='text/css' media='screen' href='css/utilidades.css'>
     <link rel='stylesheet' type='text/css' media='screen' href='css/componentes.css'>
     <link rel='stylesheet' type='text/css' media='screen' href='css/navegacion.css'>
     <link rel='stylesheet' type='text/css' media='screen' href='css/configuracion.css'>
@@ -80,7 +83,7 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
             <a href="/demo/inversiones" class="glass tab" data-page="inversiones">Inversiones</a>
             <a href="/demo/trading" class="glass tab" data-page="trading">Trading</a>
         </div>
-        <div class="user-container glass tab">
+        <div class="user-container glass">
             <a href="/demo/configuracion" data-abrir-configuracion aria-label="Configuración" title="Configuración">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="conf-icon">
                     <path d="M11 10.27 7 3.34"/>
@@ -175,7 +178,7 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
     <!-- Configuración: cuenta, datos y reautenticación -->
 
     <template id="tpl-form-password">
-        <form class="form-movimiento" data-tpl="form" data-tpl-attr="id">
+        <form class="form-movimiento" data-tpl-attr="id">
             <div class="form-group">
                 <label for="nueva-password">Nueva contraseña</label>
                 <input type="password" id="nueva-password" class="form-input" autocomplete="new-password" required>
@@ -2745,7 +2748,7 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
     </template>
 
     <template id="tpl-dashboard-list-item">
-        <div class="dashboard-list-item" data-tpl="item" data-tpl-attr="class">
+        <div class="dashboard-list-item" data-tpl="item" data-tpl-attr="class" role="button" tabindex="0">
             <div class="dashboard-list-info">
                 <span class="dashboard-list-title" data-tpl="titulo"></span>
                 <span class="dashboard-list-detail" data-tpl="detalle" data-tpl-attr="class"></span>

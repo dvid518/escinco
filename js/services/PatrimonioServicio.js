@@ -19,8 +19,8 @@ const TIPOS_CUENTA_CUSTODIO = ["broker", "exchange"]
  */
 function filtrarEfectivoPatrimonial(cuentas) {
     return cuentas.filter(c => {
-        // Excluir archivadas
-        if (c.estado === "archivada") return false
+        // Excluir archivadas y eliminadas lógicamente (período de gracia)
+        if (c.estado === "archivada" || c.estado === "eliminada") return false
         // Excluir padres abstractos (clase base sin saldo propio)
         if (c.esAbstracta === true) return false
         // Excluir esPatrimonio falso (pestañas cripto, etc.)

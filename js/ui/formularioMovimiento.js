@@ -29,7 +29,7 @@ export async function generarFormularioMovimiento(tipo, divisaPreseleccionada = 
     const cuentas = await obtenerCuentas(uid)
 
     // Un padre abstracto no es operable: se ofrecen sus hijas.
-    const cuentasActivas = cuentasOperables(cuentas).filter(c => c.estado !== "archivada")
+    const cuentasActivas = cuentasOperables(cuentas).filter(c => c.estado !== "archivada" && c.estado !== "eliminada")
 
     // Al crear un movimiento con divisa predefinida (p. ej. al consolidar un
     // pendiente), solo se ofrecen cuentas de esa divisa que puedan aportar

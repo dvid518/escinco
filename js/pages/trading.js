@@ -14,6 +14,7 @@ import { ofrecerDeshacer } from "../services/DeshacerServicio.js"
 import { restaurarDocumento } from "../../firebase/firestore.js"
 import { icono } from "../core/iconos.js"
 import { skeletonMarkup, skeletonText, esqueletoContenedor, esqueletoTexto } from "../ui/skeletons.js"
+import { animarEntrada } from "../ui/animaciones.js"
 import { envolverSidebar } from "../ui/colapsoSidebar.js"
 import {
     activarSeleccion,
@@ -403,6 +404,9 @@ function cambiarVista(vista) {
     } else if (vistaActual === "trades" && datosTrades) {
         renderizarTrades()
     }
+
+    const listaVista = document.getElementById("lista-trades")
+    if (listaVista) animarEntrada(listaVista, { duracion: 180, contexto: "vista-trading" })
 }
 
 // ============================================
@@ -1221,7 +1225,7 @@ async function cargarCuentasEnSelect(selectId) {
         const select = document.getElementById(selectId)
         if (!select) return
 
-        const activas = cuentas.filter(c => c.estado !== 'archivada' && c.tipo !== 'credito')
+        const activas = cuentas.filter(c => c.estado !== 'archivada' && c.estado !== 'eliminada' && c.tipo !== 'credito')
         // Con createElement y textContent: el nombre de la cuenta es del usuario
         // y no debe pasar por innerHTML.
         select.replaceChildren()

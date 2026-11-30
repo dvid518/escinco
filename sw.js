@@ -61,6 +61,9 @@ const SHELL_ASSETS = [
 
     // CSS
     "/css/style.css",
+    "/css/esqueletos.css",
+    "/css/fondo.css",
+    "/css/utilidades.css",
     "/css/index.css",
     "/css/home.css",
     "/css/demo.css",

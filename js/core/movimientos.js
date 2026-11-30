@@ -53,7 +53,7 @@ export function montoDeMovimiento(m, cuentaId = null) {
     return 0
 }
 
-function tiempoFecha(valor) {
+export function tiempoFecha(valor) {
     if (valor == null) return null
     if (typeof valor.toDate === "function") return valor.toDate().getTime()
     if (typeof valor.seconds === "number") return valor.seconds * 1000

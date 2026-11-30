@@ -1,4 +1,4 @@
-import { actualizarPreferencias, obtenerCuentas, obtenerMovimientos, obtenerPreferencias } from "../../firebase/firestore.js"
+import { actualizarPreferencias, obtenerCuentas, obtenerMovimientos } from "../../firebase/firestore.js"
 import { obtenerSnapshots } from "../repositories/SnapshotRepositorio.js"
 import { obtenerPosiciones } from "../repositories/PosicionRepositorio.js"
 import { DIVISAS, DIVISAS_LABELS, DIVISAS_SYMBOLS, DIVISAS_PALABRAS, TIPO_CAMBIO_DEFAULT } from "../../constants/divisas.js"
@@ -87,9 +87,42 @@ export function recortarDecimales(valor) {
     return String(Number(n.toFixed(6)))
 }
 
+/**
+ * Clave de localStorage para el tipo de cambio del usuario autenticado.
+ * Se scopea por UID para que un usuario nunca lea el tipo de cambio local de
+ * otro usuario y no exista una clave global compartida entre cuentas.
+ *
+ * La clave anterior `escinco_tipo_cambio` era global (sin UID): su propietario
+ * no puede determinarse con seguridad a partir del dato almacenado, por lo que
+ * NO se asigna automáticamente a ningún usuario ni se borra de forma
+ * destructiva. Simplemente se deja de leer y escribir; el valor antiguo queda
+ * tal cual para no destruir datos ajenos.
+ */
+function claveTipoCambioLocal(uid) {
+    return `escinco_tipo_cambio_${uid}`
+}
+
 export function getTipoCambio() {
+    // 1. Sesión (cargada desde Firestore al iniciar sesión): tiene precedencia
+    //    sobre cualquier valor local. Es la fuente de verdad del usuario actual.
     const prefs = sesion.getPreferencias()
-    return prefs?.tipoCambio || TIPO_CAMBIO_DEFAULT
+    if (prefs?.tipoCambio) return prefs.tipoCambio
+
+    // 2. Fallback: localStorage SOLO del usuario autenticado (UID-scoped).
+    //    Sin UID no se lee nada de local: evita leer el tipo de cambio de otro
+    //    usuario y evita una clave global compartida entre cuentas.
+    const uid = sesion.uid
+    if (uid) {
+        try {
+            const local = localStorage.getItem(claveTipoCambioLocal(uid))
+            if (local) return JSON.parse(local)
+        } catch {
+            // Ignorar errores de storage
+        }
+    }
+
+    // 3. Fallback a defaults
+    return TIPO_CAMBIO_DEFAULT
 }
 
 // --------------------------------------------
@@ -215,6 +248,19 @@ export async function guardarTipoCambio(uid, penUSD, modo = "manual", actualizac
 
     const prefs = sesion.getPreferencias()
     sesion.setPreferencias({ ...prefs, tipoCambio })
+
+    // Persistir en localStorage SCOPEADO por UID: sobrevive al cierre de
+    // sesión y al volver a entrar para el mismo usuario, pero aislado por
+    // usuario (nunca una clave global compartida). `previo` proviene de
+    // getTipoCambio(), que prioriza la sesión (Firestore), así que un valor
+    // local obsoleto no sobrescribe un valor remoto más reciente.
+    if (uid) {
+        try {
+            localStorage.setItem(claveTipoCambioLocal(uid), JSON.stringify(tipoCambio))
+        } catch {
+            // Ignorar errores de storage
+        }
+    }
 }
 
 // --------------------------------------------

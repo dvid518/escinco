@@ -199,7 +199,7 @@
 .movimiento-item:hover {
     background: var(--lightHover);
     border-color: var(--text);
-    box-shadow: inset 0 0 10px var(--shadow);
+    box-shadow: inset 0 0 24px var(--shadow);
 }
 
 .movimiento-info {

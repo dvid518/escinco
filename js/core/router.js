@@ -430,7 +430,11 @@ async function renderPage(page) {
             } catch (error) {
                 console.error(`[ERROR] Error renderizando lastbar de "${page}":`, error)
             }
-            activarTooltipsLastbar()
+            // Animar lastbar solo en cambios reales de página (no en carga inicial,
+            // donde lo hace app.js:quitarCarga() sincronizado con el logo).
+            if (currentPage !== page) {
+                activarTooltipsLastbar()
+            }
         }
 
         currentPage = page
@@ -484,22 +488,25 @@ export function getPaginaActual() {
 }
 
 function updateActiveNav(page) {
-    document.querySelectorAll('.nav-container a, .user-container a').forEach(link => {
-        // El engranaje no lleva data-page: sin este caso, al estar dentro de
-        // .user-container caería en el "dashboard" por defecto y se marcaría
-        // junto al logo.
+    const navLinks = [
+        ...document.querySelectorAll('.nav-container a[data-page]'),
+        ...document.querySelectorAll('.user-container a[data-abrir-configuracion]')
+    ]
+    if (navLinks.length === 0) {
+        console.warn('[WARN] updateActiveNav: no nav links found')
+        return
+    }
+    navLinks.forEach(link => {
         if (link.hasAttribute('data-abrir-configuracion')) {
             const activo = page === 'configuracion'
             link.classList.toggle('act', activo)
-            if (activo) link.setAttribute('aria-current', 'page')
-            else link.removeAttribute('aria-current')
+            link.toggleAttribute('aria-current', activo)
             return
         }
         const linkPage = link.dataset.page || 'dashboard'
         const activo = linkPage === page
         link.classList.toggle('act', activo)
-        if (activo) link.setAttribute('aria-current', 'page')
-        else link.removeAttribute('aria-current')
+        link.toggleAttribute('aria-current', activo)
     })
 }
 

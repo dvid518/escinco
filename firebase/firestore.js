@@ -17,6 +17,8 @@ import {
     limit
 } from "./firebaseClient.js"
 import { app } from "./firebaseClient.js"
+import { functions } from "./firebaseClient.js"
+import { httpsCallable } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-functions.js"
 import { cacheCapa } from "../js/core/cache.js"
 import { sesion } from "../js/core/sesion.js"
 import { resolverNombresCuentas } from "../js/core/familiaCuentas.js"
@@ -237,7 +239,128 @@ export async function eliminarCuenta(uid, cuentaId) {
     const referencia = doc(db, "usuarios", uid, "cuentas", cuentaId)
     const resultado = await deleteDoc(referencia)
     cacheCapa.invalidar(uid, "cuentas")
+    invalidarNombreCuenta(cuentaId)
     return resultado
+}
+
+// ============================================
+// CACHÉ DE NOMBRES DE CUENTA HISTÓRICOS
+// ============================================
+// Resuelve el nombre de una cuenta para mostrar en movimientos, incluso
+// después de que el documento de la cuenta haya sido eliminado físicamente.
+//
+// Orden de resolución:
+//   1. Caché en memoria (evita consultas N+1 al renderizar listas).
+//   2. Documento cuentas/{cuentaId} (activa, archivada o eliminada lógicamente).
+//   3. Documento cuentasHistoricas/{cuentaId} (snapshot tras eliminación física).
+//   4. Fallback: "Cuenta eliminada".
+//
+// La caché se invalida cuando cambia el estado o nombre de una cuenta.
+const nombreCuentaCache = new Map()
+
+function cacheKey(uid, cuentaId) {
+    return `${uid}:${cuentaId}`
+}
+
+export function invalidarNombreCuenta(cuentaId) {
+    // Invalidar todas las entradas de este cuentaId (cualquier uid).
+    for (const key of nombreCuentaCache.keys()) {
+        if (key.endsWith(`:${cuentaId}`)) {
+            nombreCuentaCache.delete(key)
+        }
+    }
+}
+
+/**
+ * Obtiene el nombre para mostrar de una cuenta, con fallback a "Cuenta
+ * eliminada" cuando no existe ni el documento ni el registro histórico.
+ * @param {string} uid
+ * @param {string} cuentaId
+ * @returns {Promise<string>}
+ */
+export async function obtenerNombreCuenta(uid, cuentaId) {
+    if (!cuentaId) return ""
+
+    const clave = cacheKey(uid, cuentaId)
+    const cached = nombreCuentaCache.get(clave)
+    if (cached !== undefined) return cached
+
+    // 1. Intentar leer el documento de cuenta (puede estar activa, archivada
+    //    o eliminada lógicamente: en los tres casos el documento sigue ahí).
+    try {
+        const cuenta = await obtenerCuenta(uid, cuentaId)
+        if (cuenta && cuenta.nombre) {
+            nombreCuentaCache.set(clave, cuenta.nombre)
+            return cuenta.nombre
+        }
+    } catch {
+        // Ignorar errores de lectura: continuar con el fallback histórico.
+    }
+
+    // 2. Intentar leer el registro histórico (tras eliminación física).
+    try {
+        const ref = doc(db, "usuarios", uid, "cuentasHistoricas", cuentaId)
+        const snap = await getDoc(ref)
+        if (snap.exists() && snap.data().nombre) {
+            const nombre = snap.data().nombre
+            nombreCuentaCache.set(clave, nombre)
+            return nombre
+        }
+    } catch {
+        // Ignorar errores de lectura: usar fallback.
+    }
+
+    // 3. Fallback.
+    nombreCuentaCache.set(clave, "Cuenta eliminada")
+    return "Cuenta eliminada"
+}
+
+/**
+ * Precarga nombres de varias cuentas en una sola operación para evitar
+ * consultas N+1 al renderizar listas de movimientos.
+ * @param {string} uid
+ * @param {string[]} cuentaIds
+ */
+export async function precargarNombresCuentas(uid, cuentaIds) {
+    if (!cuentaIds || cuentaIds.length === 0) return
+
+    const idsPorCargar = cuentaIds.filter(id => !nombreCuentaCache.has(cacheKey(uid, id)))
+    if (idsPorCargar.length === 0) return
+
+    // Leer documentos de cuenta en batch (una consulta por ID, getDocs con
+    // where no es eficiente para IDs arbitrarios; usamos getDoc individual
+    // pero la caché evita repeticiones en renders posteriores).
+    await Promise.all(idsPorCargar.map(id => obtenerNombreCuenta(uid, id)))
+}
+
+/**
+ * Lee el nombre de cuenta de la caché en memoria, sin consultar Firestore.
+ * Útil para renderizado síncrono de filas de movimiento.
+ * @param {string} uid
+ * @param {string} cuentaId
+ * @returns {string|undefined}
+ */
+export function obtenerNombreCuentaCache(uid, cuentaId) {
+    if (!cuentaId) return undefined
+    return nombreCuentaCache.get(cacheKey(uid, cuentaId))
+}
+
+// ============================================
+// BLOQUEO DE ELIMINACIÓN
+// ============================================
+// Permite al frontend verificar si una cuenta está siendo eliminada lógicamente
+// por el callable backend, para evitar crear subcuentas durante una eliminación
+// en curso. Los locks con más de 10 minutos se consideran expirados.
+export async function eliminarLockExiste(uid, cuentaId) {
+    const haceDiezMinutos = new Date(Date.now() - 10 * 60 * 1000)
+    const lockSnap = await getDocs(
+        query(
+            collection(db, "usuarios", uid, "eliminaciones_en_curso"),
+            where("cuentaId", "==", cuentaId),
+            where("createdAt", ">", haceDiezMinutos)
+        )
+    )
+    return !lockSnap.empty
 }
 
 // ============================================
@@ -372,4 +495,86 @@ export async function aplicarPreferenciasDiff(uid, { set = {}, unset = [] } = {}
     // nada no debe crear un documentoPreferences vacio ni generar escrituras.
     if (Object.keys(datosMerge).length === 0) return null
     return await updateDoc(referencia, datosMerge)
+}
+
+// ============================================
+// CALLABLE WRAPPERS
+// ============================================
+
+// Callable de creación de subcuenta con verificación transaccional de lock.
+// Garantiza atomicidad: check-lock + create-account en una sola transacción backend.
+const crearSubcuentaConLockCallable = httpsCallable(functions, "crearSubcuentaConLock")
+
+/**
+ * Crea una subcuenta mediante callable transaccional que verifica el lock
+ * de eliminación en la raíz de la familia.
+ * @param {string} uid
+ * @param {string} familiaRootId
+ * @param {Object} datosCuenta
+ * @returns {Promise<string>} ID de la subcuenta creada
+ */
+export async function crearSubcuentaConLock(uid, familiaRootId, datosCuenta) {
+    const resultado = await crearSubcuentaConLockCallable({
+        familiaRootId,
+        datosCuenta
+    })
+    return resultado.data.cuentaId
+}
+
+// Callable de importación de familia completa con verificación transaccional de lock.
+// Garantiza atomicidad: check-lock + create-padre+hijas en una sola transacción backend.
+const importarFamiliaConLockCallable = httpsCallable(functions, "importarFamiliaConLock")
+
+/**
+ * Importa una familia completa (padre + hijas) mediante callable transaccional
+ * que verifica el lock de eliminación en la raíz de la familia.
+ * @param {string} uid
+ * @param {string} familiaRootId - ID de la raíz de la familia (padre en Firestore)
+ * @param {Object} datosPadre - Datos de la cuenta padre
+ * @param {Object[]} hijas - Array de datos de las cuentas hijas
+ * @returns {Promise<{padreId: string, hijasIds: string[]}>}
+ */
+export async function importarFamiliaConLock(uid, familiaRootId, datosPadre, hijas) {
+    const resultado = await importarFamiliaConLockCallable({
+        familiaRootId,
+        datosPadre,
+        hijas
+    })
+    return resultado.data
+}
+
+// Callable de importación de familia NUEVA completa con verificación transaccional de lock.
+// Garantiza atomicidad: check-lock + create-padre+hijas en una sola transacción backend.
+const importarNuevaFamiliaConLockCallable = httpsCallable(functions, "importarNuevaFamiliaConLock")
+
+/**
+ * Importa una familia NUEVA completa (padre + hijas) mediante callable transaccional
+ * que verifica el lock de eliminación en la raíz de la familia (generada upfront).
+ * @param {string} uid
+ * @param {Object} datosPadre - Datos de la cuenta padre
+ * @param {Object[]} hijas - Array de datos de las cuentas hijas
+ * @returns {Promise<{padreId: string, hijasIds: string[]}>}
+ */
+export async function importarNuevaFamiliaConLock(uid, datosPadre, hijas) {
+    const resultado = await importarNuevaFamiliaConLockCallable({
+        datosPadre,
+        hijas
+    })
+    return resultado.data
+}
+
+// Callable de actualización de saldos con verificación transaccional de lock.
+// Garantiza atomicidad: check-lock + update-saldos en una sola transacción backend.
+const aplicarCambioSaldoConLockCallable = httpsCallable(functions, "aplicarCambioSaldoConLock")
+
+/**
+ * Aplica cambios de saldo/deuda mediante callable transaccional que verifica
+ * el lock de eliminación en la raíz de la familia de cada cuenta afectada.
+ * @param {string} uid
+ * @param {Object[]} cambios - Array de { cuentaId, campo: 'saldoInicial'|'deuda', delta: number }
+ * @returns {Promise<string[]>} IDs de cuentas actualizadas
+ */
+export async function aplicarCambioSaldoConLock(uid, cambios) {
+    const resultado = await aplicarCambioSaldoConLockCallable({ cambios })
+    return resultado.data.actualizadas
 }

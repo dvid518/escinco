@@ -4,7 +4,7 @@ import {
     doc,
     setDoc,
     serverTimestamp,
-    updateDoc
+    importarNuevaFamiliaConLock
 } from "../../firebase/firestore.js"
 import {
     db,
@@ -277,47 +277,99 @@ async function importarCuentas(uid, cuentas, resultado, cuentaIdMap) {
 
     const CAMPOS_FECHA = ["fechaCreacion"]
 
-    // Primera pasada: cada cuenta recibe un id nuevo y se anota en el mapa
-    // oldId -> newId para que los movimientos (y las subcuentas) puedan
-    // reescribir sus referencias.
-    const importadas = []
+    // Agrupar cuentas por familia usando los oldIds del .dvid
+    // Una familia es: un padre (sin padreId o con padreId fuera del batch) + sus hijas
+    const cuentasPorOldId = new Map(cuentas.map(c => [c.id, c]))
+    const familias = new Map() // oldId del padre -> { padre: cuenta, hijas: cuenta[] }
+
     for (const cuenta of cuentas) {
-        try {
-            const { id: _id, ...datosLimpios } = cuenta
-            const datos = {
-                ...deserializarFechas(datosLimpios, CAMPOS_FECHA),
-                saldoInicial: Number(datosLimpios.saldoInicial) || 0,
-                estado: datosLimpios.estado || "activa",
-                esPatrimonio: datosLimpios.esPatrimonio !== false,
-                orden: Number.isFinite(Number(datosLimpios.orden))
-                    ? Number(datosLimpios.orden)
-                    : resultado.cuentas
+        const padreId = cuenta.padreId
+        if (padreId && cuentasPorOldId.has(padreId)) {
+            // Esta cuenta tiene un padre que TAMBIÉN está en el batch -> es una hija
+            if (!familias.has(padreId)) {
+                familias.set(padreId, { padre: cuentasPorOldId.get(padreId), hijas: [] })
             }
-            const referencia = collection(db, "usuarios", uid, "cuentas")
-            const resultadoDoc = await addDoc(referencia, {
-                ...datos,
-                fechaCreacion: datos.fechaCreacion || serverTimestamp()
-            })
-            const nuevoId = resultadoDoc.id
-            cuentaIdMap.set(cuenta.id, nuevoId)
-            importadas.push({ nuevoId, padreId: cuenta.padreId })
-            resultado.cuentas++
-        } catch (error) {
-            const detalle = cuenta.nombre ? ` ${cuenta.nombre}` : ""
-            resultado.errores.push(`Cuenta${detalle}: ${error.message}`)
+            familias.get(padreId).hijas.push(cuenta)
+        } else {
+            // No tiene padre en el batch -> es una raíz de familia (puede ser individual o padre)
+            // La guardaremos en familias con array de hijas vacío si no tiene hijas
+            if (!familias.has(cuenta.id)) {
+                familias.set(cuenta.id, { padre: cuenta, hijas: [] })
+            }
         }
     }
 
-    // Segunda pasada: reescribir padreId de las subcuentas al nuevo id del
-    // padre (si el padre se importó en este mismo batch).
-    for (const { newId, padreId } of importadas) {
-        if (!padreId || !cuentaIdMap.has(padreId)) continue
+    // Procesar cada familia
+    for (const [_oldPadreId, { padre, hijas }] of familias) {
         try {
-            await updateDoc(doc(db, "usuarios", uid, "cuentas", newId), {
-                padreId: cuentaIdMap.get(padreId)
-            })
+            if (hijas.length === 0) {
+                // Cuenta individual sin subcuentas: crear normalmente
+                const { id: _id, ...datosLimpios } = padre
+                const datos = {
+                    ...deserializarFechas(datosLimpios, CAMPOS_FECHA),
+                    saldoInicial: Number(datosLimpios.saldoInicial) || 0,
+                    estado: datosLimpios.estado || "activa",
+                    esPatrimonio: datosLimpios.esPatrimonio !== false,
+                    orden: Number.isFinite(Number(datosLimpios.orden))
+                        ? Number(datosLimpios.orden)
+                        : resultado.cuentas
+                }
+                const referencia = collection(db, "usuarios", uid, "cuentas")
+                const resultadoDoc = await addDoc(referencia, {
+                    ...datos,
+                    fechaCreacion: datos.fechaCreacion || serverTimestamp()
+                })
+                const nuevoId = resultadoDoc.id
+                cuentaIdMap.set(padre.id, nuevoId)
+                resultado.cuentas++
+            } else {
+                // Familia con subcuentas: importar transaccionalmente con lock
+                // Preparar datos del padre (sin padreId, ya que es la raíz)
+                const { id: _idPadre, padreId: _padreId, ...datosPadreLimpios } = padre
+                const datosPadre = {
+                    ...deserializarFechas(datosPadreLimpios, CAMPOS_FECHA),
+                    saldoInicial: Number(datosPadreLimpios.saldoInicial) || 0,
+                    estado: datosPadreLimpios.estado || "activa",
+                    esPatrimonio: datosPadreLimpios.esPatrimonio !== false,
+                    orden: Number.isFinite(Number(datosPadreLimpios.orden))
+                        ? Number(datosPadreLimpios.orden)
+                        : resultado.cuentas
+                }
+
+                // Preparar datos de las hijas (sin padreId, se asigna en la transacción)
+                const hijasDatos = hijas.map(hija => {
+                    const { id: _idHija, padreId: _padreIdHija, ...datosHijaLimpios } = hija
+                    return {
+                        ...deserializarFechas(datosHijaLimpios, CAMPOS_FECHA),
+                        saldoInicial: Number(datosHijaLimpios.saldoInicial) || 0,
+                        estado: datosHijaLimpios.estado || "activa",
+                        esPatrimonio: datosHijaLimpios.esPatrimonio !== false,
+                        orden: Number.isFinite(Number(datosHijaLimpios.orden))
+                            ? Number(datosHijaLimpios.orden)
+                            : resultado.cuentas
+                    }
+                })
+
+                // Validar límite de escrituras ANTES de iniciar (250 cuentas = 500 escrituras)
+                const totalCuentasFamilia = 1 + hijas.length // padre + hijas
+                if (totalCuentasFamilia > 250) {
+                    throw new Error(`Familia excede límite de 250 cuentas (500 escrituras). Cuentas en familia: ${totalCuentasFamilia}`)
+                }
+
+                // Importar familia completa con lock transaccional
+                const resultadoFamilia = await importarNuevaFamiliaConLock(uid, datosPadre, hijasDatos)
+
+                // Mapear oldIds a nuevos IDs
+                cuentaIdMap.set(padre.id, resultadoFamilia.padreId)
+                hijas.forEach((hija, index) => {
+                    cuentaIdMap.set(hija.id, resultadoFamilia.hijasIds[index])
+                })
+                resultado.cuentas += 1 + hijas.length
+            }
         } catch (error) {
-            resultado.errores.push(`Cuenta padre de ${newId}: ${error.message}`)
+            const detalle = padre.nombre ? ` ${padre.nombre}` : ""
+            resultado.errores.push(`Cuenta${detalle}: ${error.message}`)
+            // En caso de error en una familia, continuar con las demás
         }
     }
 }

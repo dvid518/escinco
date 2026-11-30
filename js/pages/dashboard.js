@@ -27,7 +27,7 @@ import {
 } from "../services/DivisaServicio.js"
 import { obtenerPosicionesConValor } from "../services/PosicionServicio.js"
 import { estadoCicloDe, nivelUsoDe, proximaAnualidad } from "../services/CreditoServicio.js"
-import { esMovimientoPositivo, montoDeMovimiento, compararMovimientosPorFecha } from "../core/movimientos.js"
+import { esMovimientoPositivo, montoDeMovimiento, compararMovimientosPorFecha, tiempoFecha } from "../core/movimientos.js"
 import { obtenerPendientes } from "../repositories/PendienteRepositorio.js"
 import { obtenerOrdenes } from "../repositories/OrdenRepositorio.js"
 import { obtenerEstrategias } from "../repositories/EstrategiaRepositorio.js"
@@ -36,12 +36,16 @@ import { abrirModal, contenidoDesdeTemplate, contenidoDesdeFilas } from "../ui/m
 import { abrirModalPresupuestos, abrirModalEditarPresupuesto } from "../ui/presupuestos.js"
 import { mostrarNotificacion } from "../ui/notificaciones.js"
 import { icono, iconoNodo, LOGO_ESCINCO_CARGA } from "../core/iconos.js"
-import { skeletonMarkup, skeletonText, esqueletoContenedor, esqueletoTexto } from "../ui/skeletons.js"
+import { skeletonMarkup, skeletonText, esqueletoContenedor, esqueletoTexto, esqueletoFilas } from "../ui/skeletons.js"
 import { rastrearEvento } from "../services/AnalyticsServicio.js"
 
 import { obtenerMetas } from "../repositories/MetaRepositorio.js"
 import { abrirModalMeta, abrirModalAporteMeta } from "../ui/metas.js"
 import { obtenerPresupuestosConProgreso, eliminarPresupuesto } from "../services/PresupuestoServicio.js"
+
+// Clave localStorage para cache del dashboard por usuario
+const CACHE_KEY_PREFIX = "escinco_dashboard_"
+const CACHE_MAX_AGE_MS = 10 * 60 * 1000 // 10 minutos
 
 asegurarEstilos("dashboard")
 
@@ -143,6 +147,36 @@ const ETIQUETAS_CARD = {
 function tituloDesdeIdCard(cardId) {
     const texto = cardId.replace(/-/g, " ")
     return texto.charAt(0).toUpperCase() + texto.slice(1)
+}
+
+// --- localStorage cache helpers ---
+function cacheKey() {
+    return `${CACHE_KEY_PREFIX}${uid}`
+}
+
+function leerCacheDashboard() {
+    if (!uid) return null
+    try {
+        const raw = localStorage.getItem(cacheKey())
+        if (!raw) return null
+        const { data, timestamp } = JSON.parse(raw)
+        if (Date.now() - timestamp > CACHE_MAX_AGE_MS) {
+            localStorage.removeItem(cacheKey())
+            return null
+        }
+        return data
+    } catch {
+        return null
+    }
+}
+
+function escribirCacheDashboard(data) {
+    if (!uid) return
+    try {
+        localStorage.setItem(cacheKey(), JSON.stringify({ data, timestamp: Date.now() }))
+    } catch {
+        // Ignorar errores de cuota/privado
+    }
 }
 
 // Dimensiones permitidas por card (matriz H2 — aprobada PO 2025-11-25).
@@ -694,6 +728,9 @@ function montarCardsInstanciadas() {
         agregarBotonesAccionCard(nodo, id)
         // Animación de entrada: aparece con fade + translateY.
         nodo.classList.add("dashboard-card-entra")
+        // Insertar esqueletos en los contenedores de la card instanciada
+        // para que se vea algo mientras llegan los datos reales.
+        insertarEsqueletosCardInstancia(nodo, id)
         grid.appendChild(nodo)
         enlazarCardInstancia(nodo, id)
         montadas.set(id, nodo)
@@ -710,6 +747,42 @@ function montarCardsInstanciadas() {
 
     // Las instancias se añaden después del render de las cards fijas.
     aplicarPosicionesDashboard()
+}
+
+// Inserta esqueletos en los huecos de una card instanciada (cuenta:/activo:)
+// mientras se cargan sus datos reales.
+function insertarEsqueletosCardInstancia(card, id) {
+    const { tipo } = entidadDeCardInstancia(id)
+    const prefijo = tipo === "cuenta" ? `cuenta-card-${id.split(":")[1]}` : `activo-card-${id.split(":")[1]}`
+
+    // Valor principal
+    const valorEl = card.querySelector(`#${prefijo}-valor`)
+    if (valorEl) valorEl.replaceChildren(esqueletoTexto("skeleton-value"))
+
+    // Detalle/subtítulo
+    const detalleEl = card.querySelector(`#${prefijo}-detalle`)
+    if (detalleEl) detalleEl.replaceChildren(esqueletoTexto())
+
+    // Datos extra (fila inferior)
+    const datosEl = card.querySelector(`#${prefijo}-datos`)
+    if (datosEl) datosEl.replaceChildren(esqueletoFilas(1))
+
+    // Estado/badge (para cuentas de crédito)
+    const estadoEl = card.querySelector(`#${prefijo}-estado`)
+    if (estadoEl) estadoEl.replaceChildren(esqueletoTexto("skeleton-badge"))
+
+    // Barra de progreso (crédito)
+    const barraEl = card.querySelector(`#${prefijo}-barra`)
+    if (barraEl) {
+        barraEl.style.setProperty("--barra-ancho", "0%")
+        barraEl.className = "barra-progreso normal"
+    }
+    const porcentajeEl = card.querySelector(`#${prefijo}-porcentaje`)
+    if (porcentajeEl) porcentajeEl.replaceChildren(esqueletoTexto("skeleton-badge"))
+
+    // Nombre del activo
+    const nombreEl = card.querySelector(`#${prefijo}-nombre`)
+    if (nombreEl) nombreEl.replaceChildren(esqueletoTexto("skeleton-line skeleton-line-wide"))
 }
 
 // Añade los mismos controles de edición que llevan las cards fijas.
@@ -839,9 +912,6 @@ function pintarCardCuenta(cuenta, card) {
     if (cuenta.tipo === "credito") {
         const uso = nivelUsoDe(cuenta)
         const ciclo = estadoCicloDe(cuenta, movimientosCompletosData)
-        const anualidad = proximaAnualidad(cuenta)
-        const corte = cuenta.diaCorte ? `Corte día ${cuenta.diaCorte}` : ""
-        const pago = cuenta.diaPago ? `Pago día ${cuenta.diaPago}` : ""
 
         valorEl.textContent = formatearMontoDashboard(uso.deuda, moneda)
         valorEl.classList.remove("positive", "negative")
@@ -871,19 +941,13 @@ function pintarCardCuenta(cuenta, card) {
         }
 
         if (datosEl) {
-            datosEl.replaceChildren(...[
-                filaDato("Ciclo", [corte, pago].filter(Boolean).join(" · ") || "Sin fechas definidas"),
-                filaDato("Por pagar", ciclo.pagadoCompleto
-                    ? "Estado de cuenta pagado"
-                    : ciclo.restante > 0
-                        ? formatearMontoDashboard(ciclo.restante, moneda)
-                        : "Sin saldo pendiente"),
-                filaDato("Anualidad", anualidad
-                    ? `${formatearMontoDashboard(anualidad.monto, moneda)} · ${formatearFecha(anualidad.fecha)}`
-                    : cuenta.desgravamen
-                        ? `Desgravamen ${cuenta.desgravamen}%`
-                        : "")
-            ].filter(Boolean))
+            // Solo 1 fila: lo más relevante para crédito = "Por pagar"
+            const porPagar = ciclo.pagadoCompleto
+                ? "Estado de cuenta pagado"
+                : ciclo.restante > 0
+                    ? formatearMontoDashboard(ciclo.restante, moneda)
+                    : "Sin saldo pendiente"
+            datosEl.replaceChildren(filaDato("Por pagar", porPagar))
         }
         return
     }
@@ -916,10 +980,11 @@ function pintarCardCuenta(cuenta, card) {
     }
 
     if (datosEl) {
-        datosEl.replaceChildren(...[
-            filaDato("Divisa", presentarDivisa(moneda)),
-            filaDato("Alta", cuenta.fechaCreacion ? formatearFecha(cuenta.fechaCreacion) : "")
-        ].filter(Boolean))
+        // Solo 1 fila: divisa (o fecha si es PEN)
+        const esPEN = moneda === "pen"
+        datosEl.replaceChildren(filaDato(esPEN ? "Alta" : "Divisa", esPEN
+            ? (cuenta.fechaCreacion ? formatearFecha(cuenta.fechaCreacion) : "")
+            : presentarDivisa(moneda)))
     }
 }
 
@@ -2249,16 +2314,26 @@ function calcularIngresosEgresos(movimientos = [], divisaDestino) {
 
 function generarCardPatrimonio(nivelResalte) {
     const resaltado = nivelResalte ? ` resaltado-${nivelResalte}` : "";
-    // 1x1: solo el total. 1x2: además el desglose de activos/deuda que ya
-    // calcula calcularPatrimonio() (no se añade ninguna métrica nueva).
+    // 1x1: solo el total. 1x2: desglose de distribución patrimonial
+    // (liquidez, inmovilizado, inversiones, deudas) que ya calcula
+    // calcularPatrimonio().
     const detalle = dimensionesCard("patrimonio").filas >= 2
-        ? `<div class="patrimonio-desglose" id="patrimonio-detalle">                <div class="patrimonio-desglose-fila">
-                    <span class="patrimonio-desglose-etiqueta">Activos</span>
-                    <span class="patrimonio-desglose-valor" id="patrimonio-activos">${skeletonText()}</span>
+        ? `<div class="patrimonio-desglose" id="patrimonio-detalle">
+                <div class="patrimonio-desglose-fila">
+                    <span class="patrimonio-desglose-etiqueta">Liquidez</span>
+                    <span class="patrimonio-desglose-valor" id="patrimonio-liquidez">${skeletonText()}</span>
                 </div>
                 <div class="patrimonio-desglose-fila">
-                    <span class="patrimonio-desglose-etiqueta">Deuda</span>
-                    <span class="patrimonio-desglose-valor negative" id="patrimonio-deuda">${skeletonText()}</span>
+                    <span class="patrimonio-desglose-etiqueta">Inmovilizado</span>
+                    <span class="patrimonio-desglose-valor" id="patrimonio-inmovilizado">${skeletonText()}</span>
+                </div>
+                <div class="patrimonio-desglose-fila">
+                    <span class="patrimonio-desglose-etiqueta">Inversiones</span>
+                    <span class="patrimonio-desglose-valor" id="patrimonio-inversiones">${skeletonText()}</span>
+                </div>
+                <div class="patrimonio-desglose-fila">
+                    <span class="patrimonio-desglose-etiqueta">Deudas</span>
+                    <span class="patrimonio-desglose-valor negative" id="patrimonio-deudas">${skeletonText()}</span>
                 </div>
             </div>`
         : ""
@@ -2344,8 +2419,32 @@ const GENERADORES_CARD = {
         </div>
     `;
     },
-    "cuentas": () => generarCardMetrica("cuentas", "Cuentas", "Activas y tarjetas", "total-cuentas", null),
-    "inversiones": () => generarCardMetrica("inversiones", "Inversiones", null, "inversiones-valor", "inversiones-detalle"),
+    "cuentas": () => {
+        const clasesSpan = clasesCard("cuentas")
+        const { filas } = dimensionesCard("cuentas")
+        if (filas === 2) {
+            return `
+            <div class="glass card card-navegable cuentas-card ${clasesSpan}" id="card-cuentas" data-dashboard-card="cuentas" role="button" tabindex="0" title="Cuentas">
+                <div class="card-title">Cuentas</div>
+                <div class="cuentas-lista scroll-fade" id="cuentas-lista">${skeletonMarkup({ rows: filas, className: "skeleton-dashboard-list" })}</div>
+            </div>
+        `;
+        }
+        return generarCardMetrica("cuentas", "Cuentas", null, "total-cuentas", "cuentas-detalle");
+    },
+    "inversiones": () => {
+        const clasesSpan = clasesCard("inversiones")
+        const { filas } = dimensionesCard("inversiones")
+        if (filas === 2) {
+            return `
+            <div class="glass card card-navegable inversiones-card ${clasesSpan}" id="card-inversiones" data-dashboard-card="inversiones" role="button" tabindex="0" title="Inversiones">
+                <div class="card-title">Inversiones</div>
+                <div class="inversiones-lista scroll-fade" id="inversiones-lista">${skeletonMarkup({ rows: filas, className: "skeleton-dashboard-list" })}</div>
+            </div>
+        `;
+        }
+        return generarCardMetrica("inversiones", "Inversiones", null, "inversiones-valor", "inversiones-detalle");
+    },
     "vencimientos": () => generarCardMetrica("vencimientos", "Próximos vencimientos", null, "vencimientos-cantidad", "vencimientos-detalle"),
     "movimientos": (_config = {}) => {
         const clasesSpan = clasesCard("movimientos")
@@ -2412,7 +2511,6 @@ const GENERADORES_CARD = {
                 <span class="badge" id="ordenes-cantidad">${skeletonText("skeleton-badge")}</span>
             </div>
             <div class="ordenes-lista scroll-fade" id="ordenes-lista">${skeletonMarkup({ rows: filas, className: "skeleton-dashboard-list" })}</div>
-            <div class="card-sub" id="ordenes-detalle">${skeletonText()}</div>
         </div>
     `;
     },
@@ -2426,7 +2524,7 @@ const GENERADORES_CARD = {
         return `
         <div class="glass card card-navegable distribucion-activos-card ${clasesSpan}" id="card-distribucion-activos" data-dashboard-card="distribucion-activos" role="button" tabindex="0" title="Distribución por tipo de activo">
             <div class="card-header">
-                <span class="card-title">Distribución por tipo de activo</span>
+                <span class="card-title">Distribución por activo</span>
             </div>
             ${dona}
             <div class="distribucion-lista distribucion-activos-lista-bottom" id="distribucion-activos-lista">${skeletonMarkup({ rows: 3, className: "skeleton-dashboard-list" })}</div>
@@ -2469,13 +2567,12 @@ const GENERADORES_CARD = {
             <div class="card-header">
                 <span class="card-title">Gastado</span>
             </div>
+            <div class="card-value negative" id="gastos-periodo-valor">${skeletonText("skeleton-value")}</div>
             <div class="toggle-group periodo-flujo" id="periodo-flujo-gastos" role="group" aria-label="Período de gastos">
                 ${PERIODOS_FLUJO.map(p => `
                     <span class="toggle-option${p.id === periodoFlujo ? " active" : ""}" data-periodo-flujo="${p.id}">${p.etiqueta}</span>
                 `).join('')}
             </div>
-            <div class="card-value negative" id="gastos-periodo-valor">${skeletonText("skeleton-value")}</div>
-            <div class="card-sub" id="gastos-periodo-detalle">${skeletonText()}</div>
         </div>
     `;
     },
@@ -2486,13 +2583,12 @@ const GENERADORES_CARD = {
             <div class="card-header">
                 <span class="card-title">Ingresado</span>
             </div>
+            <div class="card-value positive" id="ingresos-periodo-valor">${skeletonText("skeleton-value")}</div>
             <div class="toggle-group periodo-flujo" id="periodo-flujo-ingresos" role="group" aria-label="Período de ingresos">
                 ${PERIODOS_FLUJO.map(p => `
                     <span class="toggle-option${p.id === periodoFlujo ? " active" : ""}" data-periodo-flujo="${p.id}">${p.etiqueta}</span>
                 `).join('')}
             </div>
-            <div class="card-value positive" id="ingresos-periodo-valor">${skeletonText("skeleton-value")}</div>
-            <div class="card-sub" id="ingresos-periodo-detalle">${skeletonText()}</div>
         </div>
     `;
     },
@@ -2503,13 +2599,12 @@ const GENERADORES_CARD = {
             <div class="card-header">
                 <span class="card-title">Balance</span>
             </div>
+            <div class="card-value" id="balance-periodo-valor">${skeletonText("skeleton-value")}</div>
             <div class="toggle-group periodo-flujo" id="periodo-flujo-balance" role="group" aria-label="Período de balance">
                 ${PERIODOS_FLUJO.map(p => `
                     <span class="toggle-option${p.id === periodoFlujo ? " active" : ""}" data-periodo-flujo="${p.id}">${p.etiqueta}</span>
                 `).join('')}
             </div>
-            <div class="card-value" id="balance-periodo-valor">${skeletonText("skeleton-value")}</div>
-            <div class="card-sub" id="balance-periodo-detalle">${skeletonText()}</div>
         </div>
     `;
     },
@@ -2617,6 +2712,7 @@ export function render() {
 // olvidara, esa card se quedaría con los datos del ciclo anterior.
 const LISTAS_DASHBOARD = [
     { id: "cuentas-lista", filas: 6 },
+    { id: "inversiones-lista", filas: 4 },
     { id: "movimientos-lista", filas: 2 },
     { id: "favoritos-lista", filas: 2 },
     { id: "metas-lista", filas: 2 },
@@ -2642,8 +2738,7 @@ const VALORES_DASHBOARD = [
 // vaciarlo dejaba el desglose sin sus valores (se gestionan en VALORES).
 const DETALLES_DASHBOARD = [
     "inversiones-detalle", "vencimientos-detalle",
-    "deudas-detalle", "gastos-periodo-detalle", "ingresos-periodo-detalle",
-    "balance-periodo-detalle", "ordenes-detalle"
+    "cuentas-detalle", "deudas-detalle", "ordenes-detalle"
 ]
 
 const CONTADORES_DASHBOARD = [
@@ -2653,39 +2748,45 @@ const CONTADORES_DASHBOARD = [
 ]
 
 function limpiarEsqueletosDashboard() {
-    const listas = ["cuentas-lista", "movimientos-lista", "favoritos-lista", "metas-lista", "presupuestos-lista",
-        "pendientes-lista", "ordenes-lista", "estrategias-lista", "distribucion-lista",
-        "distribucion-activos-lista", "patrimonio-divisa-lista", "programados-lista", "alertas-lista"]
-    listas.forEach(id => {
-        const lista = document.getElementById(id)
-        if (lista) {
-            lista.replaceChildren()
-            actualizarScrollFade(lista)
-        }
-    })
-    const dona = document.getElementById("distribucion-dona-placeholder")
-    if (dona) dona.replaceChildren()
-    const donaDivisa = document.getElementById("patrimonio-divisa-dona-placeholder")
-    if (donaDivisa) donaDivisa.replaceChildren()
-    const donaActivos = document.getElementById("distribucion-activos-dona-placeholder")
-    if (donaActivos) donaActivos.replaceChildren()
-    const valores = ["patrimonio-valor", "patrimonio-activos", "patrimonio-deuda",
-        "total-cuentas", "inversiones-valor", "vencimientos-cantidad",
-        "deudas-valor", "gastos-periodo-valor", "ingresos-periodo-valor", "balance-periodo-valor"]
-    valores.forEach(id => {
-        const valor = document.getElementById(id)
-        if (valor) valor.replaceChildren()
-    })
-    const detalles = ["inversiones-detalle", "vencimientos-detalle",
-        "deudas-detalle", "gastos-periodo-detalle", "ingresos-periodo-detalle", "balance-periodo-detalle",
-        "ordenes-detalle"]
-    detalles.forEach(id => {
-        const detalle = document.getElementById(id)
-        if (detalle) detalle.replaceChildren()
-    })
-    CONTADORES_DASHBOARD.forEach(id => {
-        const contador = document.getElementById(id)
-        if (contador) contador.replaceChildren()
+    // Añadir clase para fade-out suave de los esqueletos antes de limpiar
+    const esqueletos = document.querySelectorAll(".dashboard .skeleton")
+    esqueletos.forEach(el => el.classList.add("oculto"))
+
+    // Esperar un frame para que la transición inicie, luego limpiar
+    requestAnimationFrame(() => {
+        const listas = ["cuentas-lista", "movimientos-lista", "favoritos-lista", "metas-lista", "presupuestos-lista",
+            "pendientes-lista", "ordenes-lista", "estrategias-lista", "distribucion-lista",
+            "distribucion-activos-lista", "patrimonio-divisa-lista", "programados-lista", "alertas-lista"]
+        listas.forEach(id => {
+            const lista = document.getElementById(id)
+            if (lista) {
+                lista.replaceChildren()
+                actualizarScrollFade(lista)
+            }
+        })
+        const dona = document.getElementById("distribucion-dona-placeholder")
+        if (dona) dona.replaceChildren()
+        const donaDivisa = document.getElementById("patrimonio-divisa-dona-placeholder")
+        if (donaDivisa) donaDivisa.replaceChildren()
+        const donaActivos = document.getElementById("distribucion-activos-dona-placeholder")
+        if (donaActivos) donaActivos.replaceChildren()
+        const valores = ["patrimonio-valor", "patrimonio-activos", "patrimonio-deuda",
+            "total-cuentas", "inversiones-valor", "vencimientos-cantidad",
+            "deudas-valor", "gastos-periodo-valor", "ingresos-periodo-valor", "balance-periodo-valor"]
+        valores.forEach(id => {
+            const valor = document.getElementById(id)
+            if (valor) valor.replaceChildren()
+        })
+        const detalles = ["inversiones-detalle", "vencimientos-detalle",
+            "cuentas-detalle", "deudas-detalle", "ordenes-detalle"]
+        detalles.forEach(id => {
+            const detalle = document.getElementById(id)
+            if (detalle) detalle.replaceChildren()
+        })
+        CONTADORES_DASHBOARD.forEach(id => {
+            const contador = document.getElementById(id)
+            if (contador) contador.replaceChildren()
+        })
     })
 }
 
@@ -2757,7 +2858,25 @@ export async function init() {
     // Posiciones explícitas desde el primer frame (esqueletos incluidos): sin
     // grid-auto-flow dense, la auto-colocación dejaría huecos hasta la recarga.
     reordenarDashboard()
-    mostrarEsqueletosDashboard()
+
+    // Entrada escalonada de las cards del dashboard
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.querySelectorAll(".dashboard > [data-dashboard-card]").forEach((card, i) => {
+            card.animate([{ opacity: 0 }, { opacity: 1 }], {
+                duration: 800, delay: Math.min(i, 10) * 20, easing: "ease", fill: "backwards"
+            })
+        })
+    }
+
+    // 1) Pintar datos del localStorage inmediatamente (sin esperar red)
+    // Esto reemplaza los esqueletos del render() con datos reales del último
+    // conocido, dando sensación de carga instantánea.
+    const cache = leerCacheDashboard()
+    if (cache) {
+        console.info("[INFO] Dashboard: pintando datos de localStorage")
+        aplicarCacheDashboard(cache)
+    }
+
     configurarDivisa()
     configurarPeriodos()
     configurarPeriodoFlujoDashboard()
@@ -2767,6 +2886,11 @@ export async function init() {
     configurarEdicionDashboard()
     configurarRefreshDashboard()
 
+    // 2) Avisar a app.js que el dashboard está listo con esqueletos/datos de cache
+    // para que quite body.loading y anime el logo a la navbar.
+    document.dispatchEvent(new CustomEvent("dashboard-listo"))
+
+    // 3) Cargar datos frescos en segundo plano (no bloquea la UI)
     try {
         await cargarTodo()
         // Se repite tras cargar los datos reales para que el orden de las
@@ -2777,9 +2901,153 @@ export async function init() {
         const dashboard = document.querySelector(".dashboard")
         dashboard?.classList.remove("dashboard-cargando")
         dashboard?.removeAttribute("aria-busy")
-            configurarScrollFade()
+        configurarScrollFade()
         configurarScrollFadeApp()
     }
+}
+
+// Aplica los datos guardados en localStorage al DOM, reutilizando la misma
+// lógica que actualizarUI() pero sin llamadas a red.
+function aplicarCacheDashboard(cache) {
+    if (!cache) return
+    // Restaurar variables globales desde cache
+    cuentas = cache.cuentas || []
+    inversionesData = cache.inversionesData || null
+    posicionesData = cache.posicionesData || []
+    vencimientosData = cache.vencimientosData || null
+    favoritosData = cache.favoritosData || []
+    metasData = cache.metasData || []
+    movimientosCompletosData = cache.movimientosCompletosData || []
+    pendientesData = cache.pendientesData || []
+    ordenesData = cache.ordenesData || []
+    estrategiasData = cache.estrategiasData || []
+    analiticaData = cache.analiticaData || null
+
+    instanciasResueltas = true
+
+    // Montar cards de instancia (cuenta:/activo:) con datos de cache
+    montarCardsInstanciadas()
+
+    // Pintar UI igual que actualizarUI() pero sin limpiar esqueletos (ya están)
+    actualizarMovimientos()
+    actualizarCuentasDesdeCache()
+    actualizarPatrimonioDesdeCache()
+    actualizarPatrimonioDivisa()
+    actualizarInversiones(null)
+    actualizarDistribucionActivos()
+    actualizarVencimientos(null)
+    actualizarFavoritos()
+    actualizarMetas(null)
+    actualizarPendientes(null)
+    actualizarOrdenes(null)
+    actualizarEstrategias(null)
+    actualizarFlujoPeriodo()
+    actualizarDeudas()
+    actualizarPresupuestos()
+    actualizarDistribucion()
+    actualizarProgramados()
+    actualizarAlertas()
+    reordenarDashboard()
+    repintarDivisasPatrimonio?.()
+    aplicarMascaraValores()
+}
+
+// Versiones ligeras de actualizarCuentas/Patrimonio que usan stats del cache
+function actualizarCuentasDesdeCache() {
+    const stats = analiticaData
+    if (!stats) return
+
+    const { filas } = dimensionesCard("cuentas")
+    if (filas === 2) {
+        const listaEl = document.getElementById("cuentas-lista")
+        if (!listaEl) return
+        const cuentasConDinero = cuentas.filter(cuenta => {
+            if (cuenta.esAbstracta === true) return false
+            if (tieneHijas(cuenta, cuentas)) return false
+            const esCredito = cuenta.tipo === "credito"
+            return esCredito
+                ? (Number(cuenta.deuda) || 0) > 0
+                : (Number(cuenta.saldoInicial) || 0) > 0
+        })
+        const ultimoPorCuenta = new Map()
+        for (const m of movimientosCompletosData) {
+            const id = m.cuentaId
+            if (!id) continue
+            const fecha = tiempoFecha(m.fechaRealizacion) ?? tiempoFecha(m.fechaRegistro) ?? 0
+            const previo = ultimoPorCuenta.get(id)
+            if (previo === undefined || fecha > previo) ultimoPorCuenta.set(id, fecha)
+        }
+        cuentasConDinero.sort((a, b) => {
+            const fa = ultimoPorCuenta.get(a.id) ?? 0
+            const fb = ultimoPorCuenta.get(b.id) ?? 0
+            return fb - fa
+        })
+        if (cuentasConDinero.length === 0) {
+            listaEl.replaceChildren(tarjetaVacia("Sin cuentas con saldo."))
+        } else {
+            const visibles = cuentasConDinero.slice(0, limiteItemsLista(filas))
+            listaEl.replaceChildren(contenidoDesdeFilas("tpl-dashboard-list-item", visibles, cuenta => {
+                const esCredito = cuenta.tipo === "credito"
+                const monto = esCredito
+                    ? Math.max(0, Number(cuenta.deuda) || 0)
+                    : Number(cuenta.saldoInicial) || 0
+                const moneda = String(cuenta.moneda || cuenta.divisa || "pen").toLowerCase()
+                return {
+                    "item@class": "movimiento-item",
+                    valores: {
+                        "titulo": cuenta.nombre || "Cuenta",
+                        "detalle": cuenta.tipo || "",
+                        "valor@class": `dashboard-list-value${esCredito && monto > 0 ? " negative" : ""}`,
+                        "valor-texto": formatearMontoDashboard(monto, moneda)
+                    }
+                }
+            }))
+        }
+        actualizarScrollFade(listaEl)
+        return
+    }
+
+    const totalEl = document.getElementById("total-cuentas")
+    if (totalEl) totalEl.replaceChildren(document.createTextNode(cuentas.length))
+
+    const detalleEl = document.getElementById("cuentas-detalle")
+    if (detalleEl) {
+        const hace7d = Date.now() - 7 * 24 * 60 * 60 * 1000
+        const recientes = movimientosCompletosData.filter(m => {
+            const f = tiempoFecha(m.fechaRealizacion) ?? tiempoFecha(m.fechaRegistro) ?? 0
+            return f >= hace7d
+        })
+        const { ingresos, egresos } = calcularIngresosEgresos(recientes, divisaActual)
+        const neto = ingresos.convertido - egresos.convertido
+        const signo = neto >= 0 ? "+" : ""
+        detalleEl.textContent = `7d: ${signo}${formatearMontoDashboard(neto, divisaActual)} (↑${formatearMontoDashboard(ingresos.convertido, divisaActual)} ↓${formatearMontoDashboard(egresos.convertido, divisaActual)})`
+    }
+}
+
+function actualizarPatrimonioDesdeCache() {
+    if (!analiticaData) return
+    const valorEl = document.getElementById("patrimonio-valor")
+    if (!valorEl) return
+
+    const valor = convertirMonto(analiticaData.liquidez + analiticaData.inmovil + analiticaData.inversiones - analiticaData.deudas, "pen", divisaActual)
+    valorEl.textContent = formatearMontoDashboard(valor, divisaActual)
+    valorEl.classList.remove("positive", "negative")
+    if (valor > 0) valorEl.classList.add("positive")
+    else if (valor < 0) valorEl.classList.add("negative")
+
+    // Desglose 1x2
+    const liquidez = convertirMonto(analiticaData.liquidez, "pen", divisaActual)
+    const inmovilizado = convertirMonto(analiticaData.inmovil, "pen", divisaActual)
+    const inversiones = convertirMonto(analiticaData.inversiones, "pen", divisaActual)
+    const deudas = convertirMonto(analiticaData.deudas, "pen", divisaActual)
+    const liquidezEl = document.getElementById("patrimonio-liquidez")
+    const inmovilizadoEl = document.getElementById("patrimonio-inmovilizado")
+    const inversionesEl = document.getElementById("patrimonio-inversiones")
+    const deudasEl = document.getElementById("patrimonio-deudas")
+    if (liquidezEl) liquidezEl.replaceChildren(document.createTextNode(formatearMontoDashboard(liquidez, divisaActual)))
+    if (inmovilizadoEl) inmovilizadoEl.replaceChildren(document.createTextNode(formatearMontoDashboard(inmovilizado, divisaActual)))
+    if (inversionesEl) inversionesEl.replaceChildren(document.createTextNode(formatearMontoDashboard(inversiones, divisaActual)))
+    if (deudasEl) deudasEl.replaceChildren(document.createTextNode(formatearMontoDashboard(deudas, divisaActual)))
 }
 
 function configurarRefreshDashboard() {
@@ -2829,6 +3097,10 @@ function configurarRefreshDashboard() {
 export async function recargarDatos() {
     activarSpinLogo()
     mostrarEsqueletosDashboard()
+    // Limpiar cache localStorage para forzar datos frescos en la próxima visita
+    if (uid) {
+        try { localStorage.removeItem(`${CACHE_KEY_PREFIX}${uid}`) } catch {}
+    }
     try {
         // Si ya hay una carga en curso, esperar a que termine antes de
         // limpiar y volver a cargar. Así el usuario no pierde la petición
@@ -3375,12 +3647,10 @@ function diasHastaDiaDelMes(diaMes) {
 // ============================================
 
 async function actualizarUI() {
-    // Limpieza defensiva: evita esqueletos persistentes si algún actualizador
-    // retorna temprano o falla. Se ejecuta antes de cualquier pintado real.
-    limpiarEsqueletosDashboard()
-
     // Las cards de cuenta/ activo se crean y pintan aquí: dependen de datos
     // que acaban de cargar, así que no pueden vivir en el render().
+    // Cada actualizador* reemplaza su contenido específico (esqueleto → dato)
+    // de forma incremental, así no hace falta limpiar todo el dashboard de golpe.
     montarCardsInstanciadas()
     // actualizarMovimientos va primero: si cualquier actualización posterior
     // falla, al menos la lista de movimientos queda pintada y no con esqueleto
@@ -3408,6 +3678,21 @@ async function actualizarUI() {
     repintarDivisasPatrimonio?.()
     // Si el usuario ocultó las cifras, cada refresco las vuelve a enmascarar.
     aplicarMascaraValores()
+
+    // Guardar snapshot en localStorage para próxima carga instantánea
+    escribirCacheDashboard({
+        cuentas,
+        inversionesData,
+        posicionesData,
+        vencimientosData,
+        favoritosData,
+        metasData,
+        movimientosCompletosData,
+        pendientesData,
+        ordenesData,
+        estrategiasData,
+        analiticaData
+    })
 }
 
 // calcularPatrimonio() ya devuelve los totales por divisa, y tres cards los
@@ -3427,39 +3712,50 @@ async function actualizarCuentas() {
         stats = { totalCuentas: 0 }
     }
 
-    const totalEl = document.getElementById("total-cuentas")
-    if (totalEl) totalEl.replaceChildren(document.createTextNode(stats.totalCuentas ?? 0))
+    const { filas } = dimensionesCard("cuentas")
 
-    // 1x3: desglose de las cuentas reales. `saldoInicial` es el saldo actual
-    // (aplicarSaldosBatch lo muta con cada movimiento); en las cuentas de
-    // crédito el importe vive en `deuda`, igual que en su card individual. El
-    // importe se muestra en la divisa propia de la cuenta: no se convierte,
-    // para no presentar un total que mezcle divisas.
-    const listaEl = document.getElementById("cuentas-lista")
-    if (listaEl) {
-        // Mismo criterio que el contador `totalCuentas` de SnapshotServicio: un
-        // padre abstracto no tiene saldo propio (pesan sus hijas), así que
-        // listarlo con 0,00 rompería la correspondencia badge/lista.
-        const cuentasListables = cuentas.filter(cuenta => cuenta.esAbstracta !== true)
-        if (cuentasListables.length === 0) {
-            listaEl.replaceChildren(tarjetaVacia("Sin cuentas registradas."))
+    // 1x2: lista de cuentas que contienen dinero, excluyendo padres y abstractas,
+    // ordenadas por última actualización (fecha del movimiento más reciente).
+    if (filas === 2) {
+        const listaEl = document.getElementById("cuentas-lista")
+        if (!listaEl) return
+        const cuentasConDinero = cuentas.filter(cuenta => {
+            if (cuenta.esAbstracta === true) return false
+            if (tieneHijas(cuenta, cuentas)) return false
+            const esCredito = cuenta.tipo === "credito"
+            return esCredito
+                ? (Number(cuenta.deuda) || 0) > 0
+                : (Number(cuenta.saldoInicial) || 0) > 0
+        })
+        // Último movimiento por cuenta, para ordenar por actualización.
+        const ultimoPorCuenta = new Map()
+        for (const m of movimientosCompletosData) {
+            const id = m.cuentaId
+            if (!id) continue
+            const fecha = tiempoFecha(m.fechaRealizacion) ?? tiempoFecha(m.fechaRegistro) ?? 0
+            const previo = ultimoPorCuenta.get(id)
+            if (previo === undefined || fecha > previo) ultimoPorCuenta.set(id, fecha)
+        }
+        cuentasConDinero.sort((a, b) => {
+            const fa = ultimoPorCuenta.get(a.id) ?? 0
+            const fb = ultimoPorCuenta.get(b.id) ?? 0
+            return fb - fa
+        })
+        if (cuentasConDinero.length === 0) {
+            listaEl.replaceChildren(tarjetaVacia("Sin cuentas con saldo."))
         } else {
-            const visibles = cuentasListables.slice(0, limiteItemsLista(3))
+            const visibles = cuentasConDinero.slice(0, limiteItemsLista(filas))
             listaEl.replaceChildren(contenidoDesdeFilas("tpl-dashboard-list-item", visibles, cuenta => {
-                const moneda = String(cuenta.moneda || cuenta.divisa || "pen").toLowerCase()
                 const esCredito = cuenta.tipo === "credito"
                 const monto = esCredito
                     ? Math.max(0, Number(cuenta.deuda) || 0)
                     : Number(cuenta.saldoInicial) || 0
+                const moneda = String(cuenta.moneda || cuenta.divisa || "pen").toLowerCase()
                 return {
+                    "item@class": "movimiento-item",
                     valores: {
                         "titulo": cuenta.nombre || "Cuenta",
-                        // El importe ya lleva el símbolo de la divisa; repetir
-                        // `presentarDivisa()` mostraría "S/ S/ 1 250,50". El
-                        // código (PEN/USD/USDT) identifica la divisa sin
-                        // duplicar el símbolo y desambigua las que comparten
-                        // grafía.
-                        "detalle": String(moneda).toUpperCase(),
+                        "detalle": cuenta.tipo || "",
                         "valor@class": `dashboard-list-value${esCredito && monto > 0 ? " negative" : ""}`,
                         "valor-texto": formatearMontoDashboard(monto, moneda)
                     }
@@ -3467,16 +3763,41 @@ async function actualizarCuentas() {
             }))
         }
         actualizarScrollFade(listaEl)
+        return
     }
 
-    const detalleEl = document.getElementById("patrimonio-detalle")
+    // 1x1: métrica con número de cuentas y card sub (cuentas con saldo).
+    const totalEl = document.getElementById("total-cuentas")
+    if (totalEl) totalEl.replaceChildren(document.createTextNode(stats.totalCuentas ?? 0))
+
+    const detalleEl = document.getElementById("cuentas-detalle")
     if (detalleEl) {
-        const activos = convertirMonto(stats.totalActivos, "pen", divisaActual)
-        const deuda = convertirMonto(stats.totalDeuda, "pen", divisaActual)
-        const activosEl = document.getElementById("patrimonio-activos")
-        const deudaEl = document.getElementById("patrimonio-deuda")
-        if (activosEl) activosEl.replaceChildren(document.createTextNode(formatearMontoDashboard(activos, divisaActual)))
-        if (deudaEl) deudaEl.replaceChildren(document.createTextNode(formatearMontoDashboard(deuda, divisaActual)))
+        // Entrada/Salida últimos 7 días (convertido a divisa actual)
+        const hace7d = Date.now() - 7 * 24 * 60 * 60 * 1000
+        const recientes = movimientosCompletosData.filter(m => {
+            const f = tiempoFecha(m.fechaRealizacion) ?? tiempoFecha(m.fechaRegistro) ?? 0
+            return f >= hace7d
+        })
+        const { ingresos, egresos } = calcularIngresosEgresos(recientes, divisaActual)
+        const neto = ingresos.convertido - egresos.convertido
+        const signo = neto >= 0 ? "+" : ""
+        detalleEl.textContent = `7d: ${signo}${formatearMontoDashboard(neto, divisaActual)} (↑${formatearMontoDashboard(ingresos.convertido, divisaActual)} ↓${formatearMontoDashboard(egresos.convertido, divisaActual)})`
+    }
+
+    const detalleEl2 = document.getElementById("patrimonio-detalle")
+    if (detalleEl2) {
+        const liquidez = convertirMonto(stats.liquidezPEN, "pen", divisaActual)
+        const inmovilizado = convertirMonto(stats.inmovilPEN, "pen", divisaActual)
+        const inversiones = convertirMonto(stats.inversionesPEN, "pen", divisaActual)
+        const deudas = convertirMonto(stats.deudasPEN, "pen", divisaActual)
+        const liquidezEl = document.getElementById("patrimonio-liquidez")
+        const inmovilizadoEl = document.getElementById("patrimonio-inmovilizado")
+        const inversionesEl = document.getElementById("patrimonio-inversiones")
+        const deudasEl = document.getElementById("patrimonio-deudas")
+        if (liquidezEl) liquidezEl.replaceChildren(document.createTextNode(formatearMontoDashboard(liquidez, divisaActual)))
+        if (inmovilizadoEl) inmovilizadoEl.replaceChildren(document.createTextNode(formatearMontoDashboard(inmovilizado, divisaActual)))
+        if (inversionesEl) inversionesEl.replaceChildren(document.createTextNode(formatearMontoDashboard(inversiones, divisaActual)))
+        if (deudasEl) deudasEl.replaceChildren(document.createTextNode(formatearMontoDashboard(deudas, divisaActual)))
     }
 }
 
@@ -3492,14 +3813,71 @@ async function actualizarPatrimonio() {
     valorEl.classList.remove("positive", "negative")
     if (valor > 0) valorEl.classList.add("positive")
     else if (valor < 0) valorEl.classList.add("negative")
+
+    // Actualizar desglose 1x2 (distribución patrimonial)
+    const liquidezEl = document.getElementById("patrimonio-liquidez")
+    const inmovilizadoEl = document.getElementById("patrimonio-inmovilizado")
+    const inversionesEl = document.getElementById("patrimonio-inversiones")
+    const deudasEl = document.getElementById("patrimonio-deudas")
+    if (liquidezEl || inmovilizadoEl || inversionesEl || deudasEl) {
+        const liquidez = convertirMonto(stats.liquidezPEN, "pen", divisaActual)
+        const inmovilizado = convertirMonto(stats.inmovilPEN, "pen", divisaActual)
+        const inversiones = convertirMonto(stats.inversionesPEN, "pen", divisaActual)
+        const deudas = convertirMonto(stats.deudasPEN, "pen", divisaActual)
+        if (liquidezEl) liquidezEl.replaceChildren(document.createTextNode(formatearMontoDashboard(liquidez, divisaActual)))
+        if (inmovilizadoEl) inmovilizadoEl.replaceChildren(document.createTextNode(formatearMontoDashboard(inmovilizado, divisaActual)))
+        if (inversionesEl) inversionesEl.replaceChildren(document.createTextNode(formatearMontoDashboard(inversiones, divisaActual)))
+        if (deudasEl) deudasEl.replaceChildren(document.createTextNode(formatearMontoDashboard(deudas, divisaActual)))
+    }
 }
 
 function actualizarInversiones(error) {
     const valorEl = document.getElementById("inversiones-valor")
     const detalleEl = document.getElementById("inversiones-detalle")
     const cardEl = document.getElementById("card-inversiones")
+    const listaEl = document.getElementById("inversiones-lista")
 
-    if (!valorEl || !inversionesData) return
+    if (!inversionesData) return
+
+    // 1x2: lista de posiciones ordenadas por última actualización (más reciente primero).
+    if (listaEl) {
+        if (error) {
+            listaEl.replaceChildren(tarjetaVacia("Error al cargar inversiones"))
+            actualizarScrollFade(listaEl)
+            cardEl?.classList.remove("positive", "negative")
+            return
+        }
+        const posiciones = (inversionesData.posiciones || [])
+            .filter(pos => (Number(pos.cantidad) || 0) > 0)
+            .sort((a, b) => {
+                const fa = tiempoFecha(a.ultimaActualizacion) ?? 0
+                const fb = tiempoFecha(b.ultimaActualizacion) ?? 0
+                return fb - fa
+            })
+        if (posiciones.length === 0) {
+            listaEl.replaceChildren(tarjetaVacia("Sin posiciones activas."))
+        } else {
+            const visibles = posiciones.slice(0, limiteItemsLista(2))
+            listaEl.replaceChildren(contenidoDesdeFilas("tpl-dashboard-list-item", visibles, pos => {
+                const activo = pos.activo || {}
+                const valorNativo = (Number(pos.cantidad) || 0) * (Number(pos.precioPromedio) || 0)
+                const valor = convertirMonto(valorNativo, pos.divisa || "usd", divisaActual)
+                return {
+                    "item@class": "movimiento-item",
+                    valores: {
+                        "titulo": activo.nombre || pos.activoId,
+                        "detalle": activo.tipo || "",
+                        "valor@class": "dashboard-list-value",
+                        "valor-texto": formatearMontoDashboard(valor, divisaActual)
+                    }
+                }
+            }))
+        }
+        actualizarScrollFade(listaEl)
+        return
+    }
+
+    if (!valorEl) return
 
     // Estado visual silencioso cuando la sección falló al cargar.
     if (error) {
@@ -3767,7 +4145,7 @@ function actualizarOrdenes(error) {
         .filter(Boolean)
         .join(" · ")
     if (detalleEl) {
-        detalleEl.textContent = resumen || (pendientes.length > 0 ? "Todas las órdenes están pendientes" : "")
+        detalleEl.textContent = resumen
     }
 
     if (pendientes.length === 0) {
@@ -3849,43 +4227,26 @@ function actualizarEstrategias(error) {
     actualizarScrollFade(lista)
 }
 
-function pluralizarMovimientos(cantidad) {
-    return `${cantidad} movimiento${cantidad === 1 ? "" : "s"}`
-}
-
 function actualizarFlujoPeriodo() {
     const datos = analiticaData?.flujoPorPeriodo?.[periodoFlujo]
-    const periodo = obtenerPeriodoFlujo(periodoFlujo)
     const gastosEl = document.getElementById("gastos-periodo-valor")
-    const gastosDetalle = document.getElementById("gastos-periodo-detalle")
     const ingresosEl = document.getElementById("ingresos-periodo-valor")
-    const ingresosDetalle = document.getElementById("ingresos-periodo-detalle")
     const balanceEl = document.getElementById("balance-periodo-valor")
-    const balanceDetalle = document.getElementById("balance-periodo-detalle")
 
     // Cada card se pinta por separado: se pueden ocultar Gastado e Ingresado y
     // dejar solo Balance, y el guard anterior (que exigía las tres) le dejaba
     // el esqueleto pegado para siempre.
     if (!datos) {
-        [gastosEl, gastosDetalle, ingresosEl, ingresosDetalle, balanceEl, balanceDetalle]
+        [gastosEl, ingresosEl, balanceEl]
             .forEach(el => el?.replaceChildren())
         return
     }
 
     if (gastosEl) gastosEl.textContent = formatearMontoDashboard(datos.gastos, divisaActual)
-    if (gastosDetalle) gastosDetalle.textContent = datos.movimientosGastos > 0
-        ? `${periodo.sub} · ${pluralizarMovimientos(datos.movimientosGastos)}`
-        : periodo.sub
 
     if (ingresosEl) ingresosEl.textContent = formatearMontoDashboard(datos.ingresos, divisaActual)
-    if (ingresosDetalle) ingresosDetalle.textContent = datos.movimientosIngresos > 0
-        ? `${periodo.sub} · ${pluralizarMovimientos(datos.movimientosIngresos)}`
-        : periodo.sub
 
     if (balanceEl) balanceEl.textContent = formatearMontoDashboard(datos.balance, divisaActual)
-    if (balanceDetalle) balanceDetalle.textContent = datos.total > 0
-        ? `${pluralizarMovimientos(datos.total)} en total`
-        : "Sin movimientos"
 
     document.getElementById("card-balance-periodo")?.classList.toggle("positive", datos.balance > 0)
     document.getElementById("card-balance-periodo")?.classList.toggle("negative", datos.balance < 0)
@@ -4761,8 +5122,8 @@ function abrirModalDistribucionPatrimonial() {
                     totalEl.innerHTML = totalHtml
                 }
                 // Dibujar dona
-                import("../ui/graficos.js").then(({ crearGraficoDistribucion }) => {
-                    crearGraficoDistribucion("distribucion-modal-dona", {
+                import("../ui/graficos.js").then(({ crearGraficoDistribucion: crearGraficoDistribucionModal }) => {
+                    crearGraficoDistribucionModal("distribucion-modal-dona", {
                         labels: itemsDonaConPct.map(item => item.etiqueta),
                         data: itemsDonaConPct.map(item => item.valor),
                         colores: itemsDonaConPct.map(item => COLORES_DISTRIBUCION[item.clase])
@@ -5110,8 +5471,10 @@ function plantillaFavorito(posicion) {
     return {
         valores: {
             "item@data-activo-id": posicion.activoId,
+            "item@class": "movimiento-item",
             "titulo": activo.nombre || posicion.activoId,
             "detalle": activo.simbolo || "",
+            "valor@class": "dashboard-list-value",
             "valor-texto": formatearMontoDashboard(precio, posicion.divisa)
         }
     }
@@ -5441,6 +5804,17 @@ function formatearFecha(fecha) {
 // OCULTAR CIFRAS (OJO DE PATRIMONIO)
 // ============================================
 
+// Detecta si un nodo de texto representa un monto monetario (formato del
+// dashboard: símbolo/código de divisa + número con separador decimal y/o
+// miles). Excluye fechas (2024-01-15, 15/01/2024) y códigos alfanuméricos
+// (creditc1), que no deben enmascararse.
+function esValorMonetario(texto) {
+    const tieneDecimales = /[\d\s][.,]\d{2}\b/.test(texto)
+    const tieneMiles = /\d\s\d{3}/.test(texto)
+    const esFecha = /\d{4}[-/]\d{2}[-/]\d{2}|\d{2}[-/]\d{2}[-/]\d{4}/.test(texto)
+    return (tieneDecimales || tieneMiles) && !esFecha
+}
+
 // Sustituye los dígitos de un nodo de texto por "*" y guarda el original para
 // poder restaurarlo sin recalcular las cards.
 function alternarMascaraTexto(nodo, ocultar) {
@@ -5464,7 +5838,8 @@ function aplicarMascaraValores() {
             const padre = nodo.parentElement
             if (!padre) return NodeFilter.FILTER_REJECT
             if (padre.closest(".toggle-group, .patrimonio-ojo")) return NodeFilter.FILTER_REJECT
-            return /\d/.test(nodo.nodeValue || "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+            const texto = nodo.nodeValue || ""
+            return /\d/.test(texto) && esValorMonetario(texto) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
         }
     })
     const nodos = []
@@ -5558,7 +5933,21 @@ async function configurarDivisa() {
         valoresOcultos = !valoresOcultos
         btnOjo.setAttribute("aria-pressed", String(valoresOcultos))
         btnOjo.setAttribute("aria-label", valoresOcultos ? "Mostrar valores" : "Ocultar valores")
-        btnOjo.replaceChildren(iconoNodo(valoresOcultos ? "eye-closed" : "eye", 18))
+        const svg = btnOjo.querySelector("svg")
+        if (svg) {
+            svg.style.transition = "opacity 0.15s ease"
+            svg.style.opacity = "0"
+            setTimeout(() => {
+                btnOjo.replaceChildren(iconoNodo(valoresOcultos ? "eye-off" : "eye", 18))
+                const nuevoSvg = btnOjo.querySelector("svg")
+                if (nuevoSvg) {
+                    nuevoSvg.style.transition = "opacity 0.15s ease"
+                    nuevoSvg.style.opacity = "1"
+                }
+            }, 150)
+        } else {
+            btnOjo.replaceChildren(iconoNodo(valoresOcultos ? "eye-off" : "eye", 18))
+        }
         document.querySelector(".dashboard")?.classList.toggle("valores-ocultos", valoresOcultos)
         if (valoresOcultos) aplicarMascaraValores()
         else desenmascararValores()

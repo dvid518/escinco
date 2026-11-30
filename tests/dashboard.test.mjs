@@ -393,6 +393,16 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     ctx.stubTarjetaVacia = function (texto) {
         return { _texto: texto, replaceChildren: function () { this.children = [] } }
     }
+    ctx.stubTieneHijas = function (cuenta, lista) {
+        return !!cuenta?.padreId && (lista || []).some(c => c.padreId === cuenta.id && c.estado !== "archivada")
+    }
+    ctx.stubTiempoFecha = function (valor) {
+        if (valor == null) return null
+        if (typeof valor.toDate === "function") return valor.toDate().getTime()
+        if (typeof valor.seconds === "number") return valor.seconds * 1000
+        const tiempo = new Date(valor).getTime()
+        return isNaN(tiempo) ? null : tiempo
+    }
     ctx.stubActualizarScrollFade = function () {}
     ctx.stubFormatearMontoConDivisa = function (val, _divisa) {
         return String(val ?? 0)
@@ -463,6 +473,9 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         var divisaDeMovimiento = ctx.stubDivisaDeMovimiento;
         var obtenerPatrimonioStats = ctx.stubObtenerPatrimonioStats;
         var cuentas = ctx.cuentas || [];
+        var tieneHijas = ctx.stubTieneHijas;
+        var tiempoFecha = ctx.stubTiempoFecha;
+        var movimientosCompletosData = ctx.movimientosCompletosData || [];
         var metasData = ctx.metasData || [];
         var enlazarListaMetas = ctx.stubEnlazarListaMetas;
         var plantillaMeta = ctx.stubPlantillaMeta;
@@ -485,6 +498,7 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     vm.runInContext(extraerFuncion(SRC, "actualizarAlertas") + ";", ctx)
     vm.runInContext(extraerFuncion(SRC, "actualizarFlujoPeriodo") + ";", ctx)
     vm.runInContext(extraerFuncion(SRC, "actualizarOrdenes") + ";", ctx)
+    vm.runInContext(extraerFuncion(SRC, "calcularIngresosEgresos") + ";", ctx)
     vm.runInContext(extraerFuncion(SRC, "actualizarCuentas") + ";", ctx)
     vm.runInContext(extraerFuncion(SRC, "actualizarPresupuestos") + ";", ctx)
     vm.runInContext(extraerFuncion(SRC, "actualizarMetas") + ";", ctx)
@@ -495,7 +509,7 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     ctx.cardsDimensionesDashboard = {
         programados: { columnas: 1, filas: 3 },
         alertas: { columnas: 1, filas: 3 },
-        ordenes: { columnas: 1, filas: 3 },
+        ordenes: { columnas: 1, filas: 2 },
         presupuestos: { columnas: 1, filas: 3 },
         "balance-periodo": { columnas: 1, filas: 2 },
         metas: { columnas: 1, filas: 1 }
@@ -589,14 +603,9 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     ctx.createdElements = {}
     ctx.actualizarFlujoPeriodo()
     const balValor = ctx.createdElements["balance-periodo-valor"]
-    const balDetalle = ctx.createdElements["balance-periodo-detalle"]
     t.check(
         "B2.8 Balance muestra valor cuando hay datos",
         balValor && balValor.textContent === "1000"
-    )
-    t.check(
-        "B2.8 Balance muestra detalle cuando hay datos",
-        balDetalle && balDetalle.textContent === "8 movimientos en total"
     )
 
     // Test B2.9: Balance - actualizarFlujoPeriodo limpia skeleton sin datos.
@@ -604,14 +613,9 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     ctx.createdElements = {}
     ctx.actualizarFlujoPeriodo()
     const balValorVacio = ctx.createdElements["balance-periodo-valor"]
-    const balDetalleVacio = ctx.createdElements["balance-periodo-detalle"]
     t.check(
         "B2.9 Balance limpia valor cuando no hay datos",
         balValorVacio && balValorVacio.textContent === ""
-    )
-    t.check(
-        "B2.9 Balance limpia detalle cuando no hay datos",
-        balDetalleVacio && balDetalleVacio.textContent === ""
     )
 
     // Test B2.10: Cuentas - actualizarCuentas muestra total con datos.
@@ -623,15 +627,18 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         cuentasTotal && cuentasTotal.replaceChildrenCalled === true
     )
     t.check(
-        "B2.10 Cuentas rellena el desglose de activos y deuda cuando hay datos",
-        ctx.createdElements["patrimonio-activos"]?.replaceChildrenCalled === true &&
-        ctx.createdElements["patrimonio-deuda"]?.replaceChildrenCalled === true
+        "B2.10 Cuentas rellena el desglose de distribución (liquidez, inmovilizado, inversiones, deudas) cuando hay datos",
+        ctx.createdElements["patrimonio-liquidez"]?.replaceChildrenCalled === true &&
+        ctx.createdElements["patrimonio-inmovilizado"]?.replaceChildrenCalled === true &&
+        ctx.createdElements["patrimonio-inversiones"]?.replaceChildrenCalled === true &&
+        ctx.createdElements["patrimonio-deudas"]?.replaceChildrenCalled === true
     )
 
-    // E8.6: el desglose 1x3 de Cuentas excluye los padres abstractos (no
+    // E8.6: el desglose 1x2 de Cuentas excluye los padres abstractos (no
     // tienen saldo propio: pesan sus hijas) para que la lista cuadre con el
     // contador del badge, y muestra la divisa en código para no duplicar el
     // símbolo que ya lleva el importe.
+    ctx.cardsDimensionesDashboard = { cuentas: { columnas: 1, filas: 2 } }
     vm.runInContext(`cuentas = [
         { id: "padre", nombre: "PADRE", moneda: "pen", saldoInicial: 0, esAbstracta: true },
         { id: "a", nombre: "AHORRO", moneda: "pen", saldoInicial: 100 },
@@ -643,16 +650,17 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     await ctx.actualizarCuentas()
     const listadoCuentas = ctx.__ultimoListado
     t.check(
-        "E8.6 Cuentas 1x3 excluye padres abstractos del desglose",
+        "E8.6 Cuentas 1x2 excluye padres abstractos del desglose",
         listadoCuentas && listadoCuentas.items === 3 &&
         !listadoCuentas.valores.some(v => v.valores["titulo"] === "PADRE"),
         JSON.stringify(listadoCuentas && listadoCuentas.valores.map(v => v.valores["titulo"]))
     )
     t.check(
-        "E8.6 Cuentas 1x3 muestra divisa en código y deuda del crédito",
+        "E8.6 Cuentas 1x2 muestra tipo de cuenta y deuda del crédito",
         listadoCuentas &&
-        listadoCuentas.valores[0].valores["detalle"] === "PEN" &&
-        listadoCuentas.valores[1].valores["detalle"] === "USD" &&
+        listadoCuentas.valores[0].valores["detalle"] === "" &&
+        listadoCuentas.valores[1].valores["detalle"] === "" &&
+        listadoCuentas.valores[2].valores["detalle"] === "credito" &&
         listadoCuentas.valores[2].valores["valor@class"].includes("negative"),
         JSON.stringify(listadoCuentas && listadoCuentas.valores.map(v => v.valores))
     )
@@ -810,10 +818,6 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         "C2 Balance pinta valor con Gastado e Ingresado ocultos",
         ctx.createdElements["balance-periodo-valor"]?.textContent === "10"
     )
-    t.check(
-        "C2 Balance pinta estado vacío de movimientos",
-        ctx.createdElements["balance-periodo-detalle"]?.textContent === "Sin movimientos"
-    )
     ctx.idsOcultos = null
 
     // C3: Balance sin datos limpia el esqueleto (estado vacío).
@@ -828,6 +832,7 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
 
     // C4: Cuentas sin datos pinta 0 en lugar de quedarse en esqueleto.
     ctx.obtenerPatrimonioStats = async function () { throw new Error("sin datos") }
+    ctx.cardsDimensionesDashboard = { cuentas: { columnas: 1, filas: 1 } }
     ctx.createdElements = {}
     await ctx.actualizarCuentas()
     t.check(
@@ -2123,11 +2128,15 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     ctxV.cardsDimensionesDashboard = { cuentas: { columnas: 1, filas: 3 } }
     const cue3 = ctxV.GENERADORES_CARD.cuentas()
     t.check(
-        "E8.5 Cuentas es métrica con contador en cualquier alto, sin lista",
-        [cue1, cue2, cue3].every(cue =>
-            cue.includes('id="total-cuentas"') && !cue.includes("cuentas-lista")
-        ),
-        JSON.stringify({ c1: cue1.includes("cuentas-lista"), c3: cue3.includes("cuentas-lista") })
+        "E8.5 Cuentas 1x1 es métrica con contador y card-sub; 1x2 es lista",
+        cue1.includes('id="total-cuentas"') && cue1.includes('id="cuentas-detalle"') && !cue1.includes("cuentas-lista") &&
+        cue2.includes("cuentas-lista") && !cue2.includes('id="total-cuentas"') &&
+        cue3.includes('id="total-cuentas"') && !cue3.includes("cuentas-lista"),
+        JSON.stringify({
+            c1Total: cue1.includes('id="total-cuentas"'), c1Detalle: cue1.includes('id="cuentas-detalle"'), c1Lista: cue1.includes("cuentas-lista"),
+            c2Lista: cue2.includes("cuentas-lista"), c2Total: cue2.includes('id="total-cuentas"'),
+            c3Total: cue3.includes('id="total-cuentas"'), c3Lista: cue3.includes("cuentas-lista")
+        })
     )
 
     ctxV.cardsDimensionesDashboard = { vencimientos: { columnas: 1, filas: 2 } }
@@ -2501,11 +2510,15 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     // E8.C: Gastos/Ingresos/Balance tienen toggle-group de período compartido
     {
         // Verificar que los 3 generadores incluyen toggle-group con id correcto
-        for (const id of ["gastos-periodo", "ingresos-periodo", "balance-periodo"]) {
+        const expectedIds = {
+            "gastos-periodo": "periodo-flujo-gastos",
+            "ingresos-periodo": "periodo-flujo-ingresos",
+            "balance-periodo": "periodo-flujo-balance"
+        }
+        for (const [id, toggleId] of Object.entries(expectedIds)) {
             const iGen = SRC.indexOf(`"${id}": () =>`)
             const finGen = SRC.indexOf("};", iGen) + 2
             const gen = SRC.slice(iGen, finGen)
-            const toggleId = `periodo-flujo-${id}`
             t.check(
                 `E8.C ${id} incluye toggle-group #${toggleId}`,
                 gen.includes(`id="${toggleId}"`) && gen.includes("toggle-group") && gen.includes("data-periodo-flujo")

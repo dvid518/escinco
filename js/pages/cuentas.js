@@ -2,19 +2,20 @@ import { asegurarEstilos } from "../core/estilos.js"
 import { sesion } from "../core/sesion.js"
 import { icono } from "../core/iconos.js"
 import { esqueletoContenedor, skeletonMarkup } from "../ui/skeletons.js"
+import { animarEntrada } from "../ui/animaciones.js"
 import {
     obtenerCuentas,
     obtenerMovimientos,
     crearCuenta,
     actualizarCuenta,
-    eliminarCuenta,
     normalizarOrdenCuentas,
     reordenarCuentas,
-    restaurarDocumento,
     actualizarMovimientoDoc,
     deleteField,
     aplicarPreferenciasDiff
 } from "../../firebase/firestore.js"
+import { functions } from "../../firebase/firebaseClient.js"
+import { httpsCallable } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-functions.js"
 import { CONFIG_MOVIMIENTOS, TIPOS_MOVIMIENTO } from "../../constants/tiposMovimiento.js"
 import { DIVISAS_LABELS, DIVISAS_SYMBOLS, compararDivisas } from "../../constants/divisas.js"
 import { convertirMonto, etiquetaDivisa, presentarDivisa } from "../services/DivisaServicio.js"
@@ -28,6 +29,7 @@ import {
 } from "../core/familiaCuentas.js"
 import { abrirModal, cerrarModal, estaAbierto, contenidoDesdeTemplate, contenidoDesdeFilas } from "../ui/modal.js"
 import { mostrarNotificacion } from "../ui/notificaciones.js"
+import { aplicarAccionesSiempreVisibles } from "./movimientos.js"
 import { ofrecerDeshacer } from "../services/DeshacerServicio.js"
 import { eliminarMovimiento, restaurarMovimiento } from "../services/MovimientoServicio.js"
 import { abrirModalEducativoCredito, estadoCicloDe, nivelUsoDe, notificarCruces, proximaAnualidad } from "../services/CreditoServicio.js"
@@ -47,6 +49,17 @@ import {
 import { crearSupresorDobleClick } from "../core/supresorClick.js"
 
 asegurarEstilos("cuentas")
+
+// Período de gracia antes de la eliminación física (días).
+const PERIODO_GRACIA_DIAS = 5
+
+// Callable de eliminación lógica (backend determina familia, valida, escribe
+// histórico y actualiza cuentas atómicamente).
+const eliminarCuentaLogica = httpsCallable(functions, "eliminarCuentaLogica")
+
+// Callable de creación de subcuenta con verificación transaccional de lock.
+// Garantiza atomicidad: check-lock + create-account en una sola transacción backend.
+const crearSubcuentaConLock = httpsCallable(functions, "crearSubcuentaConLock")
 
 // La card de movimiento lleva el botón de favoritos a la izquierda (Paso 2.1),
 // pero en la lista de una cuenta no tiene sentido: ahí la lista es de consulta
@@ -72,6 +85,10 @@ let uid = null
 
 function estaArchivada(cuenta) {
     return cuenta?.estado === "archivada"
+}
+
+function estaEliminada(cuenta) {
+    return cuenta?.estado === "eliminada"
 }
 
 /**
@@ -170,6 +187,10 @@ function leerSaldosPorDivisa(raiz) {
  * Con N divisas salen N+1 documentos (1 padre abstracto + N hijas). Las
  * familias legacy (padre con su propia moneda y saldo) siguen leyéndose igual.
  * Si el padre no es patrimonial, las hijas tampoco lo son.
+ *
+ * Las subcuentas se crean mediante callable transaccional que verifica el lock
+ * de eliminación en la raíz de la familia, garantizando exclusión mutua con
+ * operaciones de eliminación concurrentes.
  */
 async function crearCuentaConSubcuentas(uidActual, datosPadre, saldos, { esCredito = false } = {}) {
     // `divisasExtras` es solo de paso: no forma parte del documento del padre.
@@ -197,17 +218,19 @@ async function crearCuentaConSubcuentas(uidActual, datosPadre, saldos, { esCredi
         esPatrimonio: esPatrimonial
     })
 
+    // Crear subcuentas vía callable transaccional (check-lock + create atómico).
     for (let i = 0; i < todasDivisas.length; i++) {
         const divisa = todasDivisas[i]
-        await crearCuenta(uidActual, {
-            // Sin `nombre`: se deriva del padre al leer (resolverNombresCuentas).
-            tipo: datosPadre.tipo,
-            moneda: divisa,
-            saldoInicial: saldos[divisa] ?? 0,
-            padreId: cuentaPadre.id,
-            estado: "activa",
-            esPatrimonio: esPatrimonial,
-            orden: (datosPadre.orden ?? 0) + i + 1
+        await crearSubcuentaConLock({
+            familiaRootId: cuentaPadre.id,
+            datosCuenta: {
+                tipo: datosPadre.tipo,
+                moneda: divisa,
+                saldoInicial: saldos[divisa] ?? 0,
+                estado: "activa",
+                esPatrimonio: esPatrimonial,
+                orden: (datosPadre.orden ?? 0) + i + 1
+            }
         })
     }
 
@@ -255,20 +278,30 @@ async function migrarReferenciasCuenta(uidActual, origenId, destinoId) {
  * Convierte una cuenta simple en padre abstracto: crea la hija de su propia
  * divisa con su saldo, número y CCI, le traspasa todo el historial y vacía
  * al padre. Devuelve la hija creada.
+ *
+ * La creación de la subcuenta usa callable transaccional que verifica el lock
+ * de eliminación en la raíz de la familia (la cuenta que se convierte), garantizando
+ * exclusión mutua con operaciones de eliminación concurrentes.
  */
 async function migrarPadreASubcuenta(uidActual, cuenta, ordenBase = 0) {
-    const hija = await crearCuenta(uidActual, {
-        tipo: cuenta.tipo,
-        moneda: (cuenta.moneda || "pen").toLowerCase(),
-        saldoInicial: cuenta.saldoInicial || 0,
-        numeroCuenta: cuenta.numeroCuenta || cuenta.num || "",
-        cci: cuenta.cci || "",
-        padreId: cuenta.id,
-        estado: "activa",
-        esPatrimonio: cuenta.esPatrimonio !== false,
-        orden: ordenBase
+    // La cuenta que se convierte en padre es la raíz de la familia.
+    // Usar callable transaccional para crear la subcuenta con verificación atómica del lock.
+    const hijaId = await crearSubcuentaConLock({
+        familiaRootId: cuenta.id,
+        datosCuenta: {
+            tipo: cuenta.tipo,
+            moneda: (cuenta.moneda || "pen").toLowerCase(),
+            saldoInicial: cuenta.saldoInicial || 0,
+            numeroCuenta: cuenta.numeroCuenta || cuenta.num || "",
+            cci: cuenta.cci || "",
+            estado: "activa",
+            esPatrimonio: cuenta.esPatrimonio !== false,
+            orden: ordenBase
+        }
     })
-    await migrarReferenciasCuenta(uidActual, cuenta.id, hija.id)
+
+    const hija = { id: hijaId, padreId: cuenta.id }
+    await migrarReferenciasCuenta(uidActual, cuenta.id, hijaId)
     await actualizarCuenta(uidActual, cuenta.id, {
         esAbstracta: true,
         saldoInicial: 0,
@@ -494,9 +527,12 @@ async function cargarCuentas() {
         }
 
         // Separar antes de ordenar por `orden`: las archivadas conservan el
-        // hueco que tenían, así al restaurarlas vuelven a su sitio.
+        // hueco que tenían, así al restaurarlas vuelven a su sitio. Las
+        // eliminadas lógicamente (estado "eliminada") se ocultan de la UI
+        // durante el período de gracia de cinco días y se borran físicamente
+        // por el scheduler backend.
         cuentasArchivadas = todas.filter(estaArchivada)
-        cuentas = todas.filter(c => !estaArchivada(c))
+        cuentas = todas.filter(c => !estaArchivada(c) && !estaEliminada(c))
         cuentas.sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0))
 
         await notificarCruces(cuentas, uid)
@@ -795,6 +831,7 @@ async function mostrarDetalleCuenta() {
     if (listaMovsCuenta) listaMovsCuenta.replaceChildren(esqueletoContenedor("list", 3))
 
     await cargarMovimientosDeCuenta(visto, movimientos)
+    animarEntrada(panel, { duracion: 180, contexto: "cuenta-panel" })
     panel.removeAttribute("aria-busy")
     vincularInteraccionCardsCuenta()
 
@@ -1178,6 +1215,7 @@ async function cargarMovimientosDeCuenta(cuenta, movimientosCargados = null) {
         contenedor.replaceChildren(sinBotonFavorito(
             contenidoDesdeFilas("tpl-movimiento-item", recientes, m => filaMovimiento(m, cuenta.id))
         ))
+        aplicarAccionesSiempreVisibles()
     } catch (error) {
         console.error("Error cargando movimientos de la cuenta:", error)
             if (contenedorTotales) contenedorTotales.replaceChildren()
@@ -1790,41 +1828,30 @@ async function cambiarEstadoCuenta(id, estado) {
     }
 }
 
-// Elimina solo el documento de la cuenta (saldo, movimientos, posiciones, etc.
-// quedan intactos: `eliminarCuenta` de Firestore no toca nada más).
-async function ejecutarEliminacion(cuenta) {
-    const snapshot = { ...cuenta }
-    await eliminarCuenta(uid, cuenta.id)
-    await cargarCuentas()
-    ofrecerDeshacer({
-        mensaje: `Cuenta "${cuenta.nombre}" eliminada. ¿Deshacer?`,
-        restaurar: () => restaurarDocumento(uid, "cuentas", snapshot.id, snapshot),
-        alRestaurar: () => cargarCuentas()
-    })
-    return true
-}
+// Elimina lógicamente una cuenta y su familia mediante el callable backend.
+// El backend determina los integrantes, valida saldo, escribe snapshot
+// histórico y actualiza cuentas atómicamente. No toca movimientos ni
+// referencias históricas.
+async function ejecutarEliminacionLogica(cuenta, forzado) {
+    try {
+        const resultado = await eliminarCuentaLogica({ cuentaId: cuenta.id, forzado })
+        await cargarCuentas()
 
-// Borra la cuenta indicada y, si tiene hijas, también las hijas. No borra
-// movimientos: `eliminarCuenta` de Firestore solo borra el documento de la
-// cuenta.
-async function ejecutarEliminacionForzada(cuenta) {
-    const snapshots = []
-    const familia = familiaDe(cuenta, cuentas)
-    for (const miembro of familia) {
-        snapshots.push({ ...miembro })
-        await eliminarCuenta(uid, miembro.id)
+        if (resultado.yaEliminadas.length > 0 && resultado.procesadas.length === 0) {
+            mostrarNotificacion("info", `Cuenta "${cuenta.nombre}" ya estaba eliminada.`)
+        } else {
+            const dias = PERIODO_GRACIA_DIAS
+            mostrarNotificacion(
+                "exito",
+                `Cuenta "${cuenta.nombre}" eliminada. Será borrada definitivamente en ${dias} días.`
+            )
+        }
+        return true
+    } catch (error) {
+        console.error("Error eliminando cuenta:", error)
+        mostrarNotificacion("error", `No se pudo eliminar la cuenta: ${error.message}`)
+        return false
     }
-    await cargarCuentas()
-    ofrecerDeshacer({
-        mensaje: `Cuenta "${cuenta.nombre}" eliminada a la fuerza. ¿Deshacer?`,
-        restaurar: async () => {
-            for (const s of snapshots) {
-                await restaurarDocumento(uid, "cuentas", s.id, s)
-            }
-        },
-        alRestaurar: () => cargarCuentas()
-    })
-    return true
 }
 
 export function eliminarCuentaSeleccionada() {
@@ -1857,7 +1884,7 @@ export function eliminarCuentaSeleccionada() {
             titulo: "Eliminar cuenta",
             contenido: contenidoDesdeTemplate("tpl-confirmar-cuenta", {
                 valores: {
-                    pregunta: `¿Eliminar definitivamente "${cuenta.nombre}"? ${motivo}`,
+                    pregunta: `¿Eliminar "${cuenta.nombre}"? ${motivo}`,
                     nombre: cuenta.nombre
                 }
             }),
@@ -1865,18 +1892,7 @@ export function eliminarCuentaSeleccionada() {
             confirmText: "Forzar eliminación",
             cancelText: "Cancelar",
             onConfirm: async () => {
-                try {
-                    await ejecutarEliminacionForzada(cuenta)
-                    mostrarNotificacion(
-                        "warning",
-                        "Cuenta eliminada a la fuerza: revisa movimientos, posiciones, trades y órdenes relacionados"
-                    )
-                    return true
-                } catch (error) {
-                    console.error("Error eliminando cuenta:", error)
-                    mostrarNotificacion("error", `No se pudo eliminar la cuenta: ${error.message}`)
-                    return false
-                }
+                return await ejecutarEliminacionLogica(cuenta, true)
             }
         })
         return
@@ -1886,7 +1902,7 @@ export function eliminarCuentaSeleccionada() {
     abrirModal({
         titulo: "Eliminar cuenta",
         contenido: contenidoDesdeTemplate("tpl-confirmar-cuenta", {
-            valores: { pregunta: "¿Eliminar definitivamente la cuenta", nombre: cuenta.nombre }
+            valores: { pregunta: "¿Eliminar la cuenta", nombre: cuenta.nombre }
         }),
         variante: "confirm",
         confirmText: "Eliminar",
@@ -1895,14 +1911,7 @@ export function eliminarCuentaSeleccionada() {
             archivarCuentaSeleccionada()
         },
         onConfirm: async () => {
-            try {
-                await ejecutarEliminacion(cuenta)
-                return true
-            } catch (error) {
-                console.error("Error eliminando cuenta:", error)
-                mostrarNotificacion("error", `No se pudo eliminar la cuenta: ${error.message}`)
-                return false
-            }
+            return await ejecutarEliminacionLogica(cuenta, false)
         }
     })
 }
@@ -2593,26 +2602,30 @@ function _abrirModalEditarCuenta(cuenta) {
                 if (divisasParaAnadir.length > 0 && !conFamilia) {
                     await migrarPadreASubcuenta(uid, cuenta, cuentas.length)
                     for (let i = 0; i < divisasParaAnadir.length; i++) {
-                        await crearCuenta(uid, {
-                            tipo: cuenta.tipo,
-                            moneda: divisasParaAnadir[i],
-                            saldoInicial: 0,
-                            padreId: cuenta.id,
-                            estado: "activa",
-                            esPatrimonio: datos.esPatrimonio,
-                            orden: cuentas.length + i + 1
+                        await crearSubcuentaConLock({
+                            familiaRootId: cuenta.id,
+                            datosCuenta: {
+                                tipo: cuenta.tipo,
+                                moneda: divisasParaAnadir[i],
+                                saldoInicial: 0,
+                                estado: "activa",
+                                esPatrimonio: datos.esPatrimonio,
+                                orden: cuentas.length + i + 1
+                            }
                         })
                     }
                 } else {
                     for (let i = 0; i < divisasParaAnadir.length; i++) {
-                        await crearCuenta(uid, {
-                            tipo: cuenta.tipo,
-                            moneda: divisasParaAnadir[i],
-                            saldoInicial: 0,
-                            padreId: cuenta.id,
-                            estado: "activa",
-                            esPatrimonio: datos.esPatrimonio,
-                            orden: cuentas.length + i
+                        await crearSubcuentaConLock({
+                            familiaRootId: cuenta.id,
+                            datosCuenta: {
+                                tipo: cuenta.tipo,
+                                moneda: divisasParaAnadir[i],
+                                saldoInicial: 0,
+                                estado: "activa",
+                                esPatrimonio: datos.esPatrimonio,
+                                orden: cuentas.length + i
+                            }
                         })
                     }
                 }
@@ -2677,14 +2690,17 @@ function _abrirModalEditarCuenta(cuenta) {
             if (esSimple) {
                 await migrarPadreASubcuenta(uid, cuenta, cuentas.length)
             }
-            await crearCuenta(uid, {
-                tipo: cuenta.tipo,
-                moneda: simbolo.toLowerCase(),
-                saldoInicial: 0,
-                padreId: cuenta.id,
-                estado: "activa",
-                esPatrimonio: cuenta.esPatrimonio !== false,
-                orden: cuentas.length + 1
+            // Crear subcuenta vía callable transaccional (check-lock + create atómico).
+            await crearSubcuentaConLock({
+                familiaRootId: cuenta.id,
+                datosCuenta: {
+                    tipo: cuenta.tipo,
+                    moneda: simbolo.toLowerCase(),
+                    saldoInicial: 0,
+                    estado: "activa",
+                    esPatrimonio: cuenta.esPatrimonio !== false,
+                    orden: cuentas.length + 1
+                }
             })
             await cargarCuentas()
             mostrarNotificacion("exito", `Subcuenta ${simbolo} creada`)

@@ -1,4 +1,4 @@
-import { obtenerMovimientos, obtenerCuentas, actualizarMovimientoDoc } from "../../firebase/firestore.js"
+import { obtenerMovimientos, obtenerCuentas, actualizarMovimientoDoc, obtenerNombreCuentaCache, precargarNombresCuentas } from "../../firebase/firestore.js"
 import { cacheCapa } from "../core/cache.js"
 import { asegurarEstilos } from "../core/estilos.js"
 import { sesion } from "../core/sesion.js"
@@ -224,7 +224,7 @@ async function abrirModalFavorito(favoritoId) {
     // Poblar cuentas (solo activas, no archivadas)
     try {
         const cuentasLista = await obtenerCuentas(uid)
-        const cuentasActivas = cuentasLista.filter(c => c.estado !== "archivada")
+        const cuentasActivas = cuentasLista.filter(c => c.estado !== "archivada" && c.estado !== "eliminada")
         selectCuenta.replaceChildren(
             ...cuentasActivas.map(c => {
                 const opcion = document.createElement("option")
@@ -576,7 +576,12 @@ function nombreCuentaDeMovimiento(m) {
     const id = m.cuenta || m.cuentaOrigen || m.tarjeta
     if (!id) return ""
     const cuenta = cuentas.find(c => c.id === id)
-    return cuenta?.nombre || ETIQUETA_CUENTA_ELIMINADA
+    if (cuenta) return cuenta.nombre
+    // Si la cuenta fue eliminada físicamente, resolver el nombre desde el
+    // registro histórico (cuentasHistoricas) mediante la caché en memoria.
+    const nombreHistorico = obtenerNombreCuentaCache(uid, id)
+    if (nombreHistorico !== undefined) return nombreHistorico
+    return ETIQUETA_CUENTA_ELIMINADA
 }
 
 // Construye un <option> con DOM API: el texto de usuario nunca pasa por HTML.
@@ -594,7 +599,11 @@ async function cargarCuentas() {
         return
     }
     try {
-        cuentas = await obtenerCuentas(uidActual)
+        const todasCuentas = await obtenerCuentas(uidActual)
+        // Las cuentas eliminadas lógicamente (estado "eliminada") se ocultan de
+        // los selectores durante el período de gracia. El scheduler las borra
+        // físicamente tras los cinco días.
+        cuentas = todasCuentas.filter(c => c.estado !== "eliminada")
         const select = document.getElementById("filtro-cuenta")
         if (select) {
             select.disabled = true
@@ -654,6 +663,9 @@ async function cargarMovimientos() {
         actualizarSeleccionEnDOM()
         actualizarEstadoLastbar()
         actualizarOpcionesEtiquetas()
+        // Precargar nombres de cuenta para resolver históricos tras eliminación física.
+        const idsCuenta = [...new Set(movimientos.map(m => m.cuenta || m.cuentaOrigen || m.tarjeta).filter(Boolean))]
+        await precargarNombresCuentas(uid, idsCuenta)
         aplicarFiltro()
 
         // Entrada suave del contenido cuando ya viene de caché (sin esqueleto):
@@ -678,6 +690,9 @@ async function cargarMovimientos() {
         actualizarSeleccionEnDOM()
         actualizarEstadoLastbar()
         actualizarOpcionesEtiquetas()
+        // Precargar nombres de cuenta para resolver históricos tras eliminación física.
+        const idsCuenta = [...new Set(movimientos.map(m => m.cuenta || m.cuentaOrigen || m.tarjeta).filter(Boolean))]
+        await precargarNombresCuentas(uid, idsCuenta)
         aplicarFiltro()
         await renderFavoritos(uid)
     } catch (error) {
@@ -857,11 +872,12 @@ function configurarEventos() {
     aplicarAccionesSiempreVisibles()
 }
 
-function aplicarAccionesSiempreVisibles() {
-    const lista = document.getElementById("lista-movimientos")
-    if (!lista) return
+export function aplicarAccionesSiempreVisibles() {
     const siempre = sesion.getPreferencias()?.accesibilidad?.accionesSiempreVisibles === true
-    lista.classList.toggle("acciones-siempre-visibles", siempre)
+    const lista = document.getElementById("lista-movimientos")
+    if (lista) lista.classList.toggle("acciones-siempre-visibles", siempre)
+    const listaCuenta = document.getElementById("lista-movimientos-cuenta")
+    if (listaCuenta) listaCuenta.classList.toggle("acciones-siempre-visibles", siempre)
 }
 
 function configurarEventosGlobales() {
@@ -1323,6 +1339,7 @@ function aplicarFiltro() {
     }
 
     container.replaceChildren(contenidoDesdeFilas("tpl-movimiento-item", filtrados, m => filaMovimiento(m, cuentaId)))
+    aplicarAccionesSiempreVisibles()
 }
 
 // ============================================
@@ -1644,7 +1661,7 @@ export async function abrirFormularioMovimiento(tipo, movimiento = null, opcione
             if (typeof cuentasOperables === 'function') {
                 cuentasActivas = cuentasOperables(cuentasActivas)
             }
-            cuentasActivas = cuentasActivas.filter(c => c && c.estado !== "archivada")
+            cuentasActivas = cuentasActivas.filter(c => c && c.estado !== "archivada" && c.estado !== "eliminada")
 
             const poblarSelect = (select, tipoFiltro) => {
                 if (!select) return
@@ -2407,6 +2424,10 @@ export async function exportarExtractoCSV() {
             mostrarNotificacion("info", "No hay movimientos para exportar")
             return
         }
+
+        // Precargar nombres de cuenta (incluye históricos) para resolver "Cuenta eliminada" tras purge.
+        const idsCuenta = [...new Set(movimientos.map(m => m.cuenta || m.cuentaOrigen || m.tarjeta).filter(Boolean))]
+        await precargarNombresCuentas(uid, idsCuenta)
 
         const filas = movimientos
             .slice()

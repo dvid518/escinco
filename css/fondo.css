@@ -1,0 +1,116 @@
+/* ============================================
+   FONDO ANIMADO · DEGRADADOS
+   Controlado desde Configuración › Apariencia › Fondo.
+   Estados: fondo-animado (por defecto), fondo-congelado, fondo-apagado.
+   ============================================ */
+
+.bg-gradients {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+#gradient {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    pointer-events: none;
+    background-color: var(--background);
+    display: block;
+    transition: opacity 0.7s ease;
+    opacity: 0.6;
+}
+
+#gradient.saliente { opacity: 0; }
+
+.fondo-apagado #gradient {
+    opacity: 0 !important;
+    display: none !important;
+}
+
+.bg-layer {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(60px);
+    animation: float 20s ease-in-out infinite alternate;
+}
+
+.bg {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(60px);
+    width: 40vw;
+    height: 40vw;
+    background: radial-gradient(circle, var(--border) 0%, transparent 70%);
+    opacity: 0.25;
+    animation: float 20s ease-in-out infinite alternate;
+    animation-duration: 24s;
+    animation-delay: 0s;
+}
+
+.bg-gradients > .bg:nth-child(1) { top: 10%; left: 10%; }
+.bg-gradients > .bg:nth-child(2) { top: 60%; right: 10%; }
+.bg-gradients > .bg:nth-child(3) { bottom: 10%; left: 30%; }
+.bg-gradients > .bg:nth-child(4) { top: 40%; left: 60%; }
+.bg-gradients > .bg:nth-child(5) { bottom: 40%; right: 20%; }
+
+@keyframes float {
+    0% { transform: translate(0, 0) scale(1); }
+    33% { transform: translate(15vw, -10vh) scale(1.1); }
+    66% { transform: translate(-10vw, 15vh) scale(0.95); }
+    100% { transform: translate(5vw, -5vh) scale(1); }
+}
+
+.bg-sweep {
+    position: absolute;
+    top: 0;
+    left: -50%;
+    width: 200%;
+    height: 100%;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        var(--border) 50%,
+        transparent 100%
+    );
+    opacity: 0.06;
+    animation: sweep 8s linear infinite;
+    pointer-events: none;
+    z-index: 1;
+}
+
+@keyframes sweep {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+}
+
+.fondo-animado .bg-gradients { display: block; }
+.fondo-apagado .bg-gradients { display: none !important; }
+
+.fondo-congelado .bg-layer,
+.fondo-congelado .bg-sweep {
+    animation-play-state: paused !important;
+}
+
+/* Aura del cursor: color --text */
+.cursor-glow {
+    position: fixed;
+    width: 200px;
+    height: 200px;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--text) 15%, transparent) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 5;
+    transform: translate(-50%, -50%);
+    transition: width 0.2s, height 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bg-layer,
+    .bg-sweep {
+        animation: none !important;
+    }
+}

@@ -9,7 +9,7 @@ import { initTemaLocal, sincronizarTemaFirestore } from "./tema.js"
 import { initPWA } from "./pwa.js"
 import { initDoodles } from "../ui/doodles.js"
 import { initAtajos } from "./atajos.js"
-import { configurarDelegacionLastbar } from "./lastbar.js"
+import { configurarDelegacionLastbar, activarTooltipsLastbar } from "./lastbar.js"
 import { configurarColapsoSidebar } from "../ui/colapsoSidebar.js"
 import { iniciarDesvanecidoScrolls } from "../ui/scrollEdges.js"
 
@@ -117,7 +117,26 @@ export async function initApp() {
                 initAtajos()
             }
 
-            await new Promise(resolve => setTimeout(resolve, 50))
+            // Esperar a que el dashboard emita "dashboard-listo" (esqueletos pintados
+            // o datos de cache) antes de quitar body.loading y animar el logo.
+            // Con timeout de seguridad por si el evento no llega.
+            const dashboardListo = new Promise(resolve => {
+                const onListo = () => {
+                    document.removeEventListener("dashboard-listo", onListo)
+                    resolve()
+                }
+                document.addEventListener("dashboard-listo", onListo)
+                // Fallback: si en 3s no llega el evento, continuar anyway
+                setTimeout(() => {
+                    document.removeEventListener("dashboard-listo", onListo)
+                    resolve()
+                }, 3000)
+            })
+
+            await Promise.all([
+                dashboardListo,
+                new Promise(resolve => setTimeout(resolve, 50))
+            ])
             clearTimeout(timeoutBoot)
             finalizarBoot()
         } catch (error) {
@@ -162,7 +181,20 @@ function aplicarAparienciaInicial() {
 // ============================================
 
 function quitarCarga() {
+    const logoLoading = document.getElementById("logo-loading")
+
+    // Quitar body.loading e iniciar el desvanecimiento del logo al mismo tiempo
     document.body.classList.remove("loading")
+
+    if (logoLoading) {
+        logoLoading.classList.add("desapareciendo")
+    }
+
+    // Animar entrada de la lastbar sincronizada con la salida del logo
+    activarTooltipsLastbar()
+
+    // Eliminar el nodo del logo tras la transición
+    setTimeout(() => logoLoading?.remove(), 400)
 }
 
 function finalizarBoot() {

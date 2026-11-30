@@ -144,8 +144,13 @@ export default async function ejecutar(t = nuevoReporter("reglas")) {
         if (!permitidos) sinHasOnly.push(col)
 
         // Toda operación de la colección debe exigir propiedad (uid del path).
+        // Exception: cuentas.delete usa "if false" (borrado solo desde backend/Admin SDK).
         for (const [accion, sentencia] of [["read", capturarSentencia(bloque, "allow read:")], ["create", create], ["update", update], ["delete", capturarSentencia(bloque, "allow delete:")]]) {
-            if (sentencia && !/esPropietario\s*\(\s*uid\s*\)/.test(sentencia)) sinPropietario.push(`${col}.${accion}`)
+            if (col === "cuentas" && accion === "delete") {
+                if (sentencia && !/if\s+false/.test(sentencia)) sinPropietario.push(`${col}.${accion}: delete debe ser "if false"`)
+            } else if (sentencia && !/esPropietario\s*\(\s*uid\s*\)/.test(sentencia)) {
+                sinPropietario.push(`${col}.${accion}`)
+            }
         }
 
         // DEUDA-012: create y update pueden compartir una función de validación
