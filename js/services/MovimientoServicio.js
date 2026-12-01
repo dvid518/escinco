@@ -11,7 +11,8 @@ import {
     writeBatch,
     serverTimestamp,
     deleteDoc,
-    updateDoc
+    updateDoc,
+    getDoc
 } from "../../firebase/firestore.js"
 import { TIPOS_MOVIMIENTO, CONFIG_MOVIMIENTOS } from "../../constants/tiposMovimiento.js"
 import { getFechaHoy } from "../core/fechas.js"
@@ -572,7 +573,15 @@ export async function actualizarMovimiento(uid, movimientoId, movimientoOriginal
     }
 
     // Actualizar documento del movimiento
-    await updateDoc(doc(db, "usuarios", uid, "movimientos", movimientoId), {
+    // updateDoc lanza "No document to update" sobre un documento inexistente:
+    // se verifica primero para fallar con un error claro y nunca crear un
+    // movimiento que no debiera existir (no se usa setDoc({merge:true})).
+    const refMovimiento = doc(db, "usuarios", uid, "movimientos", movimientoId)
+    const snapMovimiento = await getDoc(refMovimiento)
+    if (!snapMovimiento.exists()) {
+        throw new Error(`El movimiento "${movimientoId}" ya no existe`)
+    }
+    await updateDoc(refMovimiento, {
         tipo: tipoFinal,
         ...datos,
         ...(metaVinculada ? { metaId: metaVinculada.id } : {})
@@ -617,6 +626,10 @@ export async function eliminarMovimiento(uid, m) {
 
     // Borrar documento del movimiento
     await deleteDoc(doc(db, "usuarios", uid, "movimientos", m.id))
+    // Invalidar la caché de movimientos para que cargarMovimientos() re-lea de
+    // Firestore y el movimiento deje de aparecer en la interfaz. Sin esto, la
+    // caché caliente conserva el documento borrado y parece que no se eliminó.
+    cacheCapa.invalidar(uid, "movimientos")
 
     await revertirPosicion(uid, m)
     await revertirAporteMeta(uid, m)

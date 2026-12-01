@@ -1498,7 +1498,12 @@ function confirmarEliminacionFinal() {
         confirmText: "Tratar todos los datos",
         cancelText: "Cancelar",
         onConfirm: async () => {
-            const input = document.getElementById("confirmar-tratamiento")
+            // El input de confirmación no tiene id hardcodeado: la plantilla
+            // declara `data-tpl-attr="id"`, pero rellenarHuecos no lo aplica,
+            // así que document.getElementById(campo) devuelve null y
+            // input.classList.add tira. Se localiza por data-tpl dentro del
+            // modal abierto en su lugar.
+            const input = document.querySelector(".modal-overlay [data-tpl='campo']")
             const valor = input?.value.trim().toUpperCase()
 
             if (valor !== "TRATAR") {
@@ -1689,7 +1694,12 @@ function abrirModalConfirmacionFinal() {
         confirmText: "Eliminar cuenta",
         cancelText: "Cancelar",
         onConfirm: async () => {
-            const input = document.getElementById("confirmar-eliminar-cuenta")
+            // El input de confirmación no tiene id hardcodeado: la plantilla
+            // declara `data-tpl-attr="id"`, pero rellenarHuecos no lo aplica,
+            // así que document.getElementById(campo) devuelve null y
+            // input.classList.add tira. Se localiza por data-tpl dentro del
+            // modal abierto en su lugar.
+            const input = document.querySelector(".modal-overlay [data-tpl='campo']")
             const valor = input?.value.trim().toUpperCase()
 
             if (valor !== "ELIMINAR") {
