@@ -13,7 +13,7 @@ import {
 import { db } from "../../firebase/firestore.js"
 import { Activo } from "../models/Activo.js"
 import { cacheCapa } from "../core/cache.js"
-import { CatalogoServicio } from "../services/CatalogoServicio.js"
+import { obtenerDetalleActivo } from "../services/CatalogoServicio.js"
 
 // ============================================
 // ACTIVO REPOSITORIO (por usuario)
@@ -44,7 +44,7 @@ export async function crearActivo(uid, datos, opciones = {}) {
     // Validación async opcional de apiSimbolo (para importación masiva)
     if (validarApiSimbolo && activo.fuente === "api" && activo.apiSimbolo) {
         const exchange = activo.tipo === "crypto" ? "BINANCE" : "YAHOO"
-        const detalle = await CatalogoServicio.obtenerDetalleActivo(activo.apiSimbolo, exchange)
+        const detalle = await obtenerDetalleActivo(activo.apiSimbolo, exchange)
         if (!detalle) {
             throw new Error(`apiSimbolo "${activo.apiSimbolo}" no válido en ${exchange === "BINANCE" ? "Binance" : "Yahoo Finance"}`)
         }

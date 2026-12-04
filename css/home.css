@@ -281,24 +281,31 @@
     gap: 2px;
 }
 
-/* Cursor parpadeante */
-.home-titular-cursor {
+/* Cursor parpadeante como pseudo-elemento para seguir el flujo de texto (incluye saltos de línea) */
+.home-titular-texto::after {
+    content: "";
     display: inline-block;
     width: 2px;
     height: 1em;
     background-color: var(--text);
     vertical-align: text-bottom;
+    margin-left: 2px;
     opacity: 0;
     animation: home-cursor-blink 1.06s steps(1) infinite;
 }
 
-.home-titular-cursor--parpadea {
+.home-titular-texto--cursor-activo::after {
     opacity: 1;
 }
 
 @keyframes home-cursor-blink {
     0%, 50% { opacity: 1; }
     51%, 100% { opacity: 0; }
+}
+
+/* Ocultar el span cursor legacy (se mantiene en HTML para compatibilidad) */
+.home-titular-cursor {
+    display: none;
 }
 
 /* Transición suave del dominio en header */
@@ -439,9 +446,33 @@
 .home-maqueta {
     --gap-card: 14px;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: grid;
+    gap: var(--gap-card);
+}
+
+.home-maqueta .dashboard-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-card);
+    min-height: 0;
+}
+
+.home-maqueta .dashboard-column .card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
 }
 
 @media (max-width: 1024px) {
+    .home-maqueta {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .home-maqueta .dashboard-column:nth-child(3) {
+        display: none;
+    }
+}
+
+@media (max-width: 768px) {
     .home-captura {
         display: none;
     }

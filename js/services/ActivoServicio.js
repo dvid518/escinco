@@ -3,7 +3,7 @@ import {
     crearActivo,
     actualizarPrecioActivo
 } from "../repositories/ActivoRepositorio.js"
-import { CatalogoServicio } from "./CatalogoServicio.js"
+import { obtenerDetalleActivo } from "./CatalogoServicio.js"
 
 // ============================================
 // ACTIVO SERVICIO
@@ -66,7 +66,7 @@ async function validarApiSimbolo(apiSimbolo, tipo) {
     const exchange = tipo === "crypto" ? "BINANCE" : "YAHOO"
 
     try {
-        const detalle = await CatalogoServicio.obtenerDetalleActivo(apiSimbolo, exchange)
+        const detalle = await obtenerDetalleActivo(apiSimbolo, exchange)
         if (!detalle) {
             return {
                 valido: false,

@@ -1,45 +1,68 @@
 /**
  * Hero Typewriter Animation - escinco
  *
- * Efecto de escritura/borrado progresivo con Anime.js v4.
- * Coordina el hero (H1) con el dominio en el header.
+ * Máquina de estados: typing → holding → deleting → typingBrand → holdingBrand → deletingBrand → next
+ * El hero escribe un mensaje, lo borra, escribe "escinco.", lo borra, y pasa al siguiente mensaje.
+ * El navbar (home-marca-nombre) NUNCA cambia, siempre permanece "escinco."
  * Respeta prefers-reduced-motion y gestiona ciclo de vida.
  */
 
-import { animate } from "../lib/anime.esm.min.js"
-
-// Mensajes del hero (el primero esta en el H1 del HTML)
+// Mensajes del hero (el primero está en el H1 del HTML)
 const MENSAJES = [
     "El dashboard que tu Excel no puede darte.",
-    "Descubre cuanto dinero tienes realmente.",
-    "Todas tus inversiones. Una sola vision.",
+    "Descubre cuánto dinero tienes realmente.",
+    "Todas tus inversiones. Una sola visión.",
     "Tu patrimonio, siempre bajo control.",
     "Entiende tu patrimonio en segundos."
 ]
 
-const DOMINIO = "www.escinco.com"
+const MARCA_HERO = "escinco."
 
-// Configuracion de tiempos (ms)
+// Configuración de tiempos (ms)
 const CONFIG = {
     escribirPorChar: 55,      // 45-65 ms/caracter
-    pausa: 2000,              // 1800-2200 ms
+    pausa: 2000,              // 1800-2200 ms (mensajes)
+    pausaMarca: 600,          // pausa con "escinco." visible
     borrarPorChar: 30,        // 25-35 ms/caracter
-    transicionDominio: 300,   // fade in/out del dominio
-    cursorBlink: 530          // parpadeo cursor
 }
 
-let animacionActual = null
+// Estados de la máquina
+const ESTADO = {
+    TYPING: "typing",           // escribiendo mensaje
+    HOLDING: "holding",         // mensaje completo visible
+    DELETING: "deleting",       // borrando mensaje
+    TYPING_BRAND: "typingBrand", // escribiendo "escinco."
+    HOLDING_BRAND: "holdingBrand", // "escinco." visible
+    DELETING_BRAND: "deletingBrand" // borrando "escinco."
+}
+
+let estadoActual = null
 let indiceActual = 0
 let enPausa = false
 let inicializado = false
 let visibilidadHandler = null
+let timeoutsActivos = []
 
-const elementoTexto = document.querySelector(".home-titular-texto")
-const elementoCursor = document.querySelector(".home-titular-cursor")
-const elementoDominio = document.getElementById("home-marca-nombre")
+let elementoTexto = null
 
-// Guarda el texto original de la marca
-const marcaOriginal = elementoDominio?.textContent?.trim() || "escinco."
+// Char index para typing/deleting
+let charIndex = 0
+let charsActuales = []
+
+function obtenerElementos() {
+    elementoTexto = document.querySelector(".home-titular-texto")
+}
+
+function limpiarTodo() {
+    timeoutsActivos.forEach(id => clearTimeout(id))
+    timeoutsActivos = []
+}
+
+function setTimeoutSeguro(fn, delay) {
+    const id = setTimeout(fn, delay)
+    timeoutsActivos.push(id)
+    return id
+}
 
 function reducirMovimientoHabilitado() {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -49,146 +72,194 @@ function obtenerMensaje(indice) {
     return MENSAJES[indice % MENSAJES.length]
 }
 
-function escribirTexto(texto, onComplete) {
+function cambiarEstado(nuevoEstado) {
+    if (enPausa || reducirMovimientoHabilitado()) return
+    estadoActual = nuevoEstado
+    ejecutarEstado()
+}
+
+function ejecutarEstado() {
+    if (enPausa || reducirMovimientoHabilitado()) return
+
+    switch (estadoActual) {
+        case ESTADO.TYPING:
+            ejecutarTyping()
+            break
+        case ESTADO.HOLDING:
+            ejecutarHolding()
+            break
+        case ESTADO.DELETING:
+            ejecutarDeleting()
+            break
+        case ESTADO.TYPING_BRAND:
+            ejecutarTypingBrand()
+            break
+        case ESTADO.HOLDING_BRAND:
+            ejecutarHoldingBrand()
+            break
+        case ESTADO.DELETING_BRAND:
+            ejecutarDeletingBrand()
+            break
+    }
+}
+
+// Escribir mensaje carácter a carácter
+function ejecutarTyping() {
     if (!elementoTexto) return
 
-    const chars = texto.split("")
-    let charIndex = 0
+    const mensaje = obtenerMensaje(indiceActual)
+    charsActuales = mensaje.split("")
+    charIndex = 0
+
+    elementoTexto.textContent = ""
+    elementoTexto.classList.add("home-titular-texto--cursor-activo")
 
     function escribirSiguiente() {
-        if (charIndex >= chars.length) {
-            elementoCursor.classList.add("home-titular-cursor--parpadea")
-            onComplete?.()
+        if (enPausa || reducirMovimientoHabilitado()) return
+
+        if (charIndex >= charsActuales.length) {
+            elementoTexto.classList.add("home-titular-texto--cursor-activo")
+            cambiarEstado(ESTADO.HOLDING)
             return
         }
 
-        elementoTexto.textContent += chars[charIndex]
+        elementoTexto.textContent += charsActuales[charIndex]
         charIndex++
 
-        // Pequeno delay aleatorio para sensacion natural
         const delay = CONFIG.escribirPorChar + Math.random() * 20 - 10
-        setTimeout(escribirSiguiente, Math.max(20, delay))
+        setTimeoutSeguro(escribirSiguiente, Math.max(20, delay))
     }
 
-    elementoTexto.textContent = ""
-    elementoCursor.classList.remove("home-titular-cursor--parpadea")
     escribirSiguiente()
 }
 
-function borrarTexto(onComplete) {
+// Pausa tras escribir mensaje completo
+function ejecutarHolding() {
+    elementoTexto.classList.add("home-titular-texto--cursor-activo")
+
+    setTimeoutSeguro(() => {
+        if (enPausa || reducirMovimientoHabilitado()) return
+        cambiarEstado(ESTADO.DELETING)
+    }, CONFIG.pausa)
+}
+
+// Borrar mensaje carácter a carácter
+function ejecutarDeleting() {
     if (!elementoTexto) return
 
     const textoActual = elementoTexto.textContent
-    let charIndex = textoActual.length
+    charsActuales = textoActual.split("")
+    charIndex = charsActuales.length
+
+    elementoTexto.classList.remove("home-titular-texto--cursor-activo")
 
     function borrarSiguiente() {
+        if (enPausa || reducirMovimientoHabilitado()) return
+
         if (charIndex <= 0) {
-            elementoCursor.classList.remove("home-titular-cursor--parpadea")
-            onComplete?.()
+            elementoTexto.textContent = ""
+            cambiarEstado(ESTADO.TYPING_BRAND)
             return
         }
 
         charIndex--
-        elementoTexto.textContent = textoActual.substring(0, charIndex)
+        elementoTexto.textContent = charsActuales.slice(0, charIndex).join("")
 
         const delay = CONFIG.borrarPorChar + Math.random() * 10 - 5
-        setTimeout(borrarSiguiente, Math.max(10, delay))
+        setTimeoutSeguro(borrarSiguiente, Math.max(10, delay))
     }
 
-    elementoCursor.classList.remove("home-titular-cursor--parpadea")
     borrarSiguiente()
 }
 
-function mostrarDominio(onComplete) {
-    if (!elementoDominio) {
-        onComplete?.()
-        return
+// Escribir "escinco." en el hero
+function ejecutarTypingBrand() {
+    if (!elementoTexto) return
+
+    charsActuales = MARCA_HERO.split("")
+    charIndex = 0
+
+    elementoTexto.textContent = ""
+    elementoTexto.classList.add("home-titular-texto--cursor-activo")
+
+    function escribirSiguiente() {
+        if (enPausa || reducirMovimientoHabilitado()) return
+
+        if (charIndex >= charsActuales.length) {
+            elementoTexto.classList.add("home-titular-texto--cursor-activo")
+            cambiarEstado(ESTADO.HOLDING_BRAND)
+            return
+        }
+
+        elementoTexto.textContent += charsActuales[charIndex]
+        charIndex++
+
+        const delay = CONFIG.escribirPorChar + Math.random() * 20 - 10
+        setTimeoutSeguro(escribirSiguiente, Math.max(20, delay))
     }
 
-    // Transicion: fade out marca -> cambio texto -> fade in dominio
-    animate(elementoDominio, {
-        opacity: [1, 0],
-        duration: CONFIG.transicionDominio / 2,
-        easing: "easeOutQuad"
-    }).finished.then(() => {
-        elementoDominio.textContent = DOMINIO
-        return animate(elementoDominio, {
-            opacity: [0, 1],
-            duration: CONFIG.transicionDominio / 2,
-            easing: "easeOutQuad"
-        }).finished
-    }).then(() => {
-        onComplete?.()
-    })
+    escribirSiguiente()
 }
 
-function restaurarMarca(onComplete) {
-    if (!elementoDominio) {
-        onComplete?.()
-        return
+// Pausa con "escinco." visible
+function ejecutarHoldingBrand() {
+    elementoTexto.classList.add("home-titular-texto--cursor-activo")
+
+    setTimeoutSeguro(() => {
+        if (enPausa || reducirMovimientoHabilitado()) return
+        cambiarEstado(ESTADO.DELETING_BRAND)
+    }, CONFIG.pausaMarca)
+}
+
+// Borrar "escinco." y pasar al siguiente mensaje
+function ejecutarDeletingBrand() {
+    if (!elementoTexto) return
+
+    const textoActual = elementoTexto.textContent
+    charsActuales = textoActual.split("")
+    charIndex = charsActuales.length
+
+    elementoTexto.classList.remove("home-titular-texto--cursor-activo")
+
+    function borrarSiguiente() {
+        if (enPausa || reducirMovimientoHabilitado()) return
+
+        if (charIndex <= 0) {
+            elementoTexto.textContent = ""
+            avanzarIndice()
+            return
+        }
+
+        charIndex--
+        elementoTexto.textContent = charsActuales.slice(0, charIndex).join("")
+
+        const delay = CONFIG.borrarPorChar + Math.random() * 10 - 5
+        setTimeoutSeguro(borrarSiguiente, Math.max(10, delay))
     }
 
-    animate(elementoDominio, {
-        opacity: [1, 0],
-        duration: CONFIG.transicionDominio / 2,
-        easing: "easeOutQuad"
-    }).finished.then(() => {
-        elementoDominio.textContent = marcaOriginal
-        return animate(elementoDominio, {
-            opacity: [0, 1],
-            duration: CONFIG.transicionDominio / 2,
-            easing: "easeOutQuad"
-        }).finished
-    }).then(() => {
-        onComplete?.()
-    })
+    borrarSiguiente()
 }
 
-function cicloAnimacion() {
-    if (enPausa || reducirMovimientoHabilitado()) return
-
-    const mensaje = obtenerMensaje(indiceActual)
-
-    escribirTexto(mensaje, () => {
-        if (enPausa) return
-
-        // Pausa tras escribir completo
-        setTimeout(() => {
-            if (enPausa) return
-
-            borrarTexto(() => {
-                if (enPausa) return
-
-                // Mostrar dominio en header
-                mostrarDominio(() => {
-                    if (enPausa) return
-
-                    // Pausa breve con dominio visible
-                    setTimeout(() => {
-                        if (enPausa) return
-
-                        // Restaurar marca y avanzar al siguiente mensaje
-                        restaurarMarca(() => {
-                            if (enPausa) return
-
-                            indiceActual = (indiceActual + 1) % MENSAJES.length
-                            cicloAnimacion()
-                        })
-                    }, 600)
-                })
-            })
-        }, CONFIG.pausa)
-    })
+function avanzarIndice() {
+    indiceActual = (indiceActual + 1) % MENSAJES.length
+    cambiarEstado(ESTADO.TYPING)
 }
 
 function pausarAnimacion() {
     enPausa = true
+    if (elementoTexto) {
+        elementoTexto.classList.remove("home-titular-texto--cursor-activo")
+    }
 }
 
 function reanudarAnimacion() {
     if (enPausa && !reducirMovimientoHabilitado()) {
         enPausa = false
-        cicloAnimacion()
+        if (estadoActual) {
+            ejecutarEstado()
+        } else {
+            cambiarEstado(ESTADO.TYPING)
+        }
     }
 }
 
@@ -202,35 +273,26 @@ function manejarVisibilidad() {
 
 export function initHeroAnimation() {
     if (inicializado) return
-    if (!elementoTexto || !elementoCursor || !elementoDominio) {
+    obtenerElementos()
+
+    if (!elementoTexto) {
         console.warn("[heroAnimation] Elementos requeridos no encontrados")
         return
     }
 
-    // Modo reducido: solo primer mensaje estatico
     if (reducirMovimientoHabilitado()) {
-        elementoCursor.style.display = "none"
         inicializado = true
         return
     }
 
-    // Configurar cursor parpadeante (CSS se encarga, solo clase)
-    elementoCursor.classList.add("home-titular-cursor--parpadea")
-
-    // Pausar en background tab
     visibilidadHandler = manejarVisibilidad.bind(null)
     document.addEventListener("visibilitychange", visibilidadHandler)
 
-    // Iniciar ciclo tras breve delay para que se vea el primer mensaje
-    setTimeout(() => {
+    // Iniciar: el primer mensaje ya está en el HTML, esperar y empezar a borrar
+    setTimeoutSeguro(() => {
         if (!enPausa && !reducirMovimientoHabilitado()) {
-            // El primer mensaje ya esta en el HTML, empezar borrandolo
-            borrarTexto(() => {
-                if (!enPausa) {
-                    indiceActual = 1 // Segundo mensaje (indice 1)
-                    cicloAnimacion()
-                }
-            })
+            indiceActual = 0
+            cambiarEstado(ESTADO.DELETING)
         }
     }, 1500)
 
@@ -241,25 +303,19 @@ export function destroyHeroAnimation() {
     if (!inicializado) return
 
     enPausa = true
+    limpiarTodo()
+
     if (visibilidadHandler) {
         document.removeEventListener("visibilitychange", visibilidadHandler)
         visibilidadHandler = null
     }
 
-    // Cancelar animaciones Anime.js activas
-    if (animacionActual) {
-        try { animacionActual.pause() } catch {}
-        animacionActual = null
+    if (elementoTexto) {
+        elementoTexto.classList.remove("home-titular-texto--cursor-activo")
+        elementoTexto.textContent = MENSAJES[0]
     }
 
-    // Restaurar estado original
-    if (elementoDominio) {
-        elementoDominio.textContent = marcaOriginal
-        elementoDominio.style.opacity = ""
-    }
-    if (elementoCursor) {
-        elementoCursor.classList.remove("home-titular-cursor--parpadea")
-    }
-
+    estadoActual = null
+    indiceActual = 0
     inicializado = false
 }
