@@ -1163,16 +1163,15 @@
     left: 0;
     right: 0;
     z-index: 1000;
-    background: var(--glass-frosted);
+    background: var(--background);
     border: 1px solid var(--border);
     border-radius: 12px;
     box-shadow: 0 8px 24px var(--shadow);
     overflow: hidden;
     max-height: 320px;
     overflow-y: auto;
-    min-width: 280px;
-    width: max-content;
-    max-width: 90vw;
+    width: 100%;
+    box-sizing: border-box;
 }
 
 /* Items */

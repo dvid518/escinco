@@ -276,25 +276,34 @@
     line-height: 1.15;
     letter-spacing: -0.04em;
     color: var(--text);
-    display: inline-flex;
-    align-items: baseline;
-    gap: 2px;
+    /* Contenedor flex en bloque: reserva altura y centra verticalmente el contenido inline */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* Reservar 2 líneas (2 × 1.15 = 2.3em) para evitar salto de layout al envolver */
+    min-height: 2.3em;
 }
 
-/* Cursor parpadeante como pseudo-elemento para seguir el flujo de texto (incluye saltos de línea) */
-.home-titular-texto::after {
-    content: "";
+/* Texto: flujo inline natural, permite wrapping en varias líneas */
+.home-titular-texto {
+    display: inline;
+}
+
+/* Cursor: elemento span real, hermano inline del texto.
+   Se muestra/oculta vía clase en el texto (.home-titular-texto--cursor-activo)
+   usando selector de hermano adyacente. */
+.home-titular-cursor {
     display: inline-block;
-    width: 2px;
-    height: 1em;
+    width: 3px;
+    height: 0.85em;
     background-color: var(--text);
-    vertical-align: text-bottom;
+    vertical-align: baseline;
     margin-left: 2px;
     opacity: 0;
     animation: home-cursor-blink 1.06s steps(1) infinite;
 }
 
-.home-titular-texto--cursor-activo::after {
+.home-titular-texto--cursor-activo + .home-titular-cursor {
     opacity: 1;
 }
 
@@ -303,20 +312,9 @@
     51%, 100% { opacity: 0; }
 }
 
-/* Ocultar el span cursor legacy (se mantiene en HTML para compatibilidad) */
-.home-titular-cursor {
-    display: none;
-}
-
 /* Transición suave del dominio en header */
 #home-marca-nombre {
     transition: opacity 150ms ease-out;
-}
-
-/* Altura reservada para evitar CLS durante la animación */
-.home-titular-texto {
-    min-height: 1.15em;
-    display: inline-block;
 }
 
 /* Mensajes alternativos solo para SEO - no se muestran visualmente */

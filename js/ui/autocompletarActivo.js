@@ -33,6 +33,7 @@ export function inicializarAutocompletarActivo(input, opciones = {}) {
     let ignorarBlur = false
     let busquedaId = 0
     let controladorAbort = null
+    let suprimirProximaBusqueda = false
 
     // --------------------------------------------
     // CREAR DROPDOWN
@@ -136,6 +137,7 @@ export function inicializarAutocompletarActivo(input, opciones = {}) {
     function seleccionarItem(index) {
         if (index < 0 || index >= resultadosActuales.length) return
         const activo = resultadosActuales[index]
+        suprimirProximaBusqueda = true
         cerrarDropdown()
         input.value = activo.simbolo
         input.dispatchEvent(new Event("input", { bubbles: true }))
@@ -229,6 +231,10 @@ export function inicializarAutocompletarActivo(input, opciones = {}) {
     }
 
     function manejarFocus() {
+        if (suprimirProximaBusqueda) {
+            suprimirProximaBusqueda = false
+            return
+        }
         const valor = input.value.trim()
         if (valor.length >= MIN_QUERY_LEN) {
             buscar(valor)
@@ -236,6 +242,10 @@ export function inicializarAutocompletarActivo(input, opciones = {}) {
     }
 
     function manejarInput() {
+        if (suprimirProximaBusqueda) {
+            suprimirProximaBusqueda = false
+            return
+        }
         clearTimeout(debounceTimer)
         const valor = input.value.trim()
         if (valor.length < MIN_QUERY_LEN) {
