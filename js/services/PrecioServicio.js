@@ -3,7 +3,12 @@
 // ============================================
 // Orquesta las estrategias de precio (manual | api) sobre los
 // repositorios. La UI siempre trabaja contra este servicio.
+//
+// historialParaGrafico usa cacheCapa (TTL 10 min) para lecturas rápidas
+// y persiste en Firestore el histórico para exportación/backup/auditoría.
+// ============================================
 
+import { cacheCapa } from "../core/cache.js"
 import {
     obtenerHistorialPrecios,
     guardarPrecio,
@@ -12,6 +17,8 @@ import {
 } from "../repositories/PrecioRepositorio.js"
 import { ManualPrecioStrategy } from "../strategies/ManualPrecioStrategy.js"
 import { PrecioAutomaticoStrategy } from "../strategies/PrecioAutomaticoStrategy.js"
+
+const PRECIOS_GRAFICO_TTL = 10 * 60 * 1000 // 10 min
 
 // --------------------------------------------
 // SELECCIÓN DE ESTRATEGIA
@@ -85,28 +92,38 @@ export function obtenerPreciosDiarios(activo, dias = 7) {
 /**
  * Datos listos para Chart.js ({ labels, data }) de los últimos `dias` días.
  *
- * - Se usa primero el historial local.
- * - Si el activo es automático y falta historia, se descarga la serie de
- *   la API, se persiste y se devuelve (la siguiente carga sale de cache).
- * - Cualquier fallo degrada a lo que haya localmente o a un gráfico vacío.
+ * - Activos manuales: lee histórico de Firestore (precios ingresados a mano).
+ * - Activos automáticos: intenta cacheCapa (TTL 10 min), si miss consulta API,
+ *   guarda en cacheCapa Y persiste en Firestore para histórico/exportación.
+ * - Cualquier fallo degrada a lo disponible localmente o gráfico vacío.
  */
 export async function historialParaGrafico(uid, activo, dias = 7) {
     const estrategia = obtenerEstrategiaPrecio(activo)
+    const cacheKey = `precios:${activo.id}:${dias}`
 
-    try {
-        const historial = await obtenerHistorialPrecios(uid, activo.id, dias)
-
-        if (estrategia === ManualPrecioStrategy || historial.length >= dias) {
-            return aDatosGrafico(historial)
-        }
-    } catch (error) {
-        console.warn("No se pudo leer el historial local:", error.message)
+    // 1. Intentar cacheCapa (memoria + localStorage, TTL 10 min)
+    const cached = cacheCapa.leerCache(uid, cacheKey)
+    if (cached) {
+        return aDatosGrafico(cached)
     }
 
+    // 2. Si es manual, leer histórico de Firestore (precios guardados a mano)
     if (estrategia === ManualPrecioStrategy) {
+        try {
+            const historial = await obtenerHistorialPrecios(uid, activo.id, dias)
+            if (historial.length > 0) {
+                const datosGrafico = aDatosGrafico(historial)
+                // Guardar en cacheCapa para próximas lecturas
+                cacheCapa.obtener(uid, cacheKey, () => historial, { ttl: PRECIOS_GRAFICO_TTL })
+                return datosGrafico
+            }
+        } catch (error) {
+            console.warn("No se pudo leer el historial local:", error.message)
+        }
         return { labels: [], data: [] }
     }
 
+    // 3. Activo automático: fetch directo a la API
     try {
         const serie = await estrategia.obtenerPreciosDiarios(activo, dias)
 
@@ -114,6 +131,11 @@ export async function historialParaGrafico(uid, activo, dias = 7) {
             return { labels: [], data: [] }
         }
 
+        // 3a. Guardar en cacheCapa (TTL 10 min) para lecturas rápidas
+        cacheCapa.obtener(uid, cacheKey, () => serie, { ttl: PRECIOS_GRAFICO_TTL })
+
+        // 3b. Persistir en Firestore para histórico/exportación/backup
+        // Solo guarda días que no existan (guardarRegistroPrecio es idempotente)
         for (const registro of serie) {
             try {
                 await guardarRegistroPrecio(uid, activo.id, registro.fecha, registro.precio)
@@ -125,6 +147,17 @@ export async function historialParaGrafico(uid, activo, dias = 7) {
         return aDatosGrafico(serie)
     } catch (error) {
         console.warn("No se pudo descargar la serie desde la API:", error.message)
+        
+        // Fallback: intentar leer histórico local aunque sea automático
+        try {
+            const historial = await obtenerHistorialPrecios(uid, activo.id, dias)
+            if (historial.length > 0) {
+                return aDatosGrafico(historial)
+            }
+        } catch {
+            // Ignorar
+        }
+        
         return { labels: [], data: [] }
     }
 }

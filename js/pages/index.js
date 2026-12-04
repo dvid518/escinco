@@ -3,6 +3,7 @@ import { initPWA } from "../core/pwa.js"
 import { contenidoDesdeTemplate } from "../ui/modal.js"
 import { crearGraficoPatrimonio, crearGraficoDistribucion } from "../ui/graficos.js"
 import { pintarVersionPanel } from "../ui/panelVersion.js"
+import { initHeroAnimation } from "../ui/heroAnimation.js"
 
 // ============================================
 // LANDING
@@ -24,6 +25,7 @@ function initLanding() {
     initMarca()
     initNavMaqueta()
     initFaq()
+    initHeroAnimation()
     initGraficosMaqueta().catch(error => {
         console.error("[ERROR] No se pudieron pintar los gráficos de la maqueta:", error)
     })

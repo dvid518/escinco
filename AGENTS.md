@@ -723,9 +723,17 @@ No presentar como finalizado un trabajo que todavía tenga fases pendientes.
 Todos los archivos y scripts temporales deben existir dentro de la carpeta `temp/`, nunca en la raíz del repositorio.
 
 - `temp/scripts/` — scripts temporales (por ejemplo, scripts de migración o actualización de un solo uso como `update_modal.py`).
-- `temp/exp/` — experimentos HTML y pruebas preliminares antes de integrarlas al proyecto.
+- `temp/exp/` — experimentos HTML, prototipos de diagnóstico, reproducciones aisladas de bugs y laboratorios temporales antes de integrarlas al proyecto.
 
 Estos archivos son de trabajo auxiliar, no forman parte del entregable y no deben mezclarse con el código fuente en `js/`, `css/`, `tests/` ni `firebase/`.
+
+**Reglas para experimentos:**
+
+- Los tests automatizados y las pruebas de regresión deben permanecer en `tests/`.
+- No utilizar `tests/` como depósito de experimentos HTML, prototipos o herramientas manuales.
+- Los experimentos no deben incorporarse a la suite de pruebas ni ejecutarse automáticamente, salvo autorización expresa.
+- Si `temp/exp/` no existe, créala antes de guardar cualquier experimento.
+- No duplicar esta instrucción si ya existe una regla equivalente: integrar la nueva directriz en la sección adecuada.
 
 ---
 

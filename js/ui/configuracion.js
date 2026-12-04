@@ -1261,6 +1261,8 @@ async function exportarDVID() {
 // los devuelve a la vista con su saldo intacto.
 
 async function obtenerCuentasArchivadas() {
+    // Invalidar caché antes de consultar (Parte A): asegura leer estado fresco
+    cacheCapa.invalidar(sesion.uid, "cuentas")
     const todas = await obtenerCuentas(sesion.uid)
     return todas.filter(cuenta => cuenta.estado === "archivada")
         .sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0))

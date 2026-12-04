@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>CP008 Multi-tab Session Persistence Experiment</title>
+  <style>
+    body { font-family: system-ui, monospace; padding: 20px; background: #111; color: #e0e0e0; max-width: 1400px; margin: 0 auto; }
+    h1 { color: #4ade80; font-size: 1.4rem; margin-bottom: 0.5rem; }
+    .subtitle { color: #888; font-size: 0.9rem; margin-bottom: 1.5rem; }
+    .controls { background: #1a1a1a; padding: 1rem; border-radius: 8px; margin-bottom: 1rem; }
+    .controls-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+    label { font-size: 0.85rem; color: #aaa; }
+    input[type="text"] { background: #222; border: 1px solid #333; color: #eee; padding: 0.4rem 0.6rem; border-radius: 4px; width: 120px; }
+    button { background: #2563eb; color: white; border: none; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #374151; cursor: not-allowed; }
+    button.secondary { background: #374151; }
+    button.secondary:hover { background: #4b5563; }
+    button.danger { background: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+    .panel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    @media (max-width: 900px) { .panel-grid { grid-template-columns: 1fr; } }
+    .panel { background: #1a1a1a; border-radius: 8px; overflow: hidden; }
+    .panel-header { background: #222; padding: 0.75rem 1rem; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+    .panel-title { font-weight: 600; }
+    .panel-id { font-size: 0.7rem; background: #333; padding: 0.2rem 0.5rem; border-radius: 3px; color: #aaa; }
+    .log-container { height: 500px; overflow-y: auto; padding: 0.5rem; }
+    .log-entry { font-size: 0.75rem; line-height: 1.4; padding: 0.3rem 0.5rem; margin: 0.2rem 0; border-radius: 3px; font-family: 'JetBrains Mono', 'Fira Code', monospace; border-left: 3px solid transparent; }
+    .log-entry.local { border-left-color: #4ade80; }
+    .log-entry.session { border-left-color: #f87171; }
+    .log-entry.event { border-left-color: #60a5fa; }
+    .log-entry.error { border-left-color: #fbbf24; }
+    .log-entry.warn { border-left-color: #f59e0b; }
+    .log-entry.auth { border-left-color: #a78bfa; }
+    .log-timestamp { color: #666; margin-right: 0.5rem; }
+    .log-source { color: #888; margin-right: 0.5rem; font-weight: 600; }
+    .log-message { color: #ddd; }
+    .log-data { color: #888; font-size: 0.7rem; margin-top: 0.2rem; white-space: pre-wrap; }
+    .status-bar { display: flex; gap: 1rem; margin-top: 1rem; flex-wrap: wrap; }
+    .status-item { background: #1a1a1a; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.8rem; }
+    .status-label { color: #888; margin-right: 0.5rem; }
+    .status-value { font-weight: 600; }
+    .status-value.authenticated { color: #4ade80; }
+    .status-value.unauthenticated { color: #f87171; }
+    .status-value.local { color: #4ade80; }
+    .status-value.session { color: #f87171; }
+    .status-value.unknown { color: #fbbf24; }
+    .export-section { margin-top: 1rem; }
+    .hidden { display: none !important; }
+    .scenario-btn { background: #1e40af; }
+    .scenario-btn:hover { background: #1e3a8a; }
+    .scenario-btn.active { background: #3b82f6; box-shadow: 0 0 0 2px #3b82f6; }
+  </style>
+</head>
+<body>
+  <h1>CP008 Multi-tab Session Persistence Experiment</h1>
+  <p class="subtitle">Pruebas controladas de persistencia Firebase Auth (SESSION ↔ LOCAL) entre pestañas</p>
+
+  <!-- Configuración Firebase -->
+  <div class="controls">
+    <div class="controls-row">
+      <strong>Configuración Firebase (proyecto de pruebas):</strong>
+    </div>
+    <div class="controls-row">
+      <label>API Key: <input type="text" id="cfgApiKey" placeholder="AIza..."></label>
+      <label>Auth Domain: <input type="text" id="cfgAuthDomain" placeholder="project.firebaseapp.com"></label>
+      <label>Project ID: <input type="text" id="cfgProjectId" placeholder="project-id"></label>
+      <button id="btnInitFirebase" class="secondary">Inicializar Firebase</button>
+    </div>
+    <div class="controls-row">
+      <span id="firebaseStatus" class="status-value unknown">Firebase: no inicializado</span>
+    </div>
+  </div>
+
+  <!-- Identificación de pestaña -->
+  <div class="controls">
+    <div class="controls-row">
+      <strong>Identificación de esta pestaña:</strong>
+    </div>
+    <div class="controls-row">
+      <label>Etiqueta: <input type="text" id="tabLabel" value="A" maxlength="1" style="width: 40px; text-align: center; text-transform: uppercase;"></label>
+      <span id="tabInstanceId" class="status-value">Instancia: generando...</span>
+      <button id="btnRegisterTab" class="secondary">Registrar pestaña</button>
+      <button id="btnHeartbeat" class="secondary" disabled>Iniciar heartbeat</button>
+    </div>
+  </div>
+
+  <!-- Autenticación -->
+  <div class="controls">
+    <div class="controls-row">
+      <strong>Autenticación:</strong>
+    </div>
+    <div class="controls-row">
+      <button id="btnLoginAnon">Login anónimo</button>
+      <button id="btnLoginEmail" class="secondary">Login email/pass</button>
+      <button id="btnLogout" class="danger" disabled>Logout</button>
+      <span id="authStatus" class="status-value unauthenticated">No autenticado</span>
+    </div>
+  </div>
+
+  <!-- Persistencia -->
+  <div class="controls">
+    <div class="controls-row">
+      <strong>Persistencia (cambia en TAB A para probar):</strong>
+    </div>
+    <div class="controls-row">
+      <button id="btnSetLocal" disabled>Cambiar a LOCAL</button>
+      <button id="btnSetSession" disabled>Cambiar a SESSION</button>
+      <span id="persistenceStatus" class="status-value unknown">Persistencia: desconocida</span>
+    </div>
+  </div>
+
+  <!-- Escenarios de prueba -->
+  <div class="controls">
+    <div class="controls-row">
+      <strong>Escenarios automatizados (ejecutar en TAB A):</strong>
+    </div>
+    <div class="controls-row">
+      <button class="scenario-btn" data-scenario="baseline-session">Baseline: ambas SESSION</button>
+      <button class="scenario-btn" data-scenario="baseline-local">Baseline: ambas LOCAL</button>
+      <button class="scenario-btn" data-scenario="session-to-local">SESSION → LOCAL</button>
+      <button class="scenario-btn" data-scenario="local-to-session">LOCAL → SESSION</button>
+      <button class="scenario-btn secondary" data-scenario="close-tab-a">Cerrar TAB A (simulado)</button>
+    </div>
+  </div>
+
+  <!-- Logs -->
+  <div class="controls">
+    <div class="controls-row">
+      <strong>Logs:</strong>
+      <button id="btnClearLogs" class="secondary">Limpiar</button>
+      <button id="btnExportLogs" class="secondary">Exportar JSON</button>
+      <button id="btnExportCombined" class="secondary">Exportar combinado</button>
+    </div>
+  </div>
+
+  <div class="panel-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Log local (esta pestaña)</span>
+        <span id="localLogCount" class="panel-id">0 entradas</span>
+      </div>
+      <div id="localLog" class="log-container"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Eventos remotos (otras pestañas)</span>
+        <span id="remoteLogCount" class="panel-id">0 entradas</span>
+      </div>
+      <div id="remoteLog" class="log-container"></div>
+    </div>
+  </div>
+
+  <!-- Estado actual -->
+  <div class="status-bar">
+    <div class="status-item"><span class="status-label">UID:</span> <span id="statusUid" class="status-value">—</span></div>
+    <div class="status-item"><span class="status-label">Email:</span> <span id="statusEmail" class="status-value">—</span></div>
+    <div class="status-item"><span class="status-label">Anónimo:</span> <span id="statusAnon" class="status-value">—</span></div>
+    <div class="status-item"><span class="status-label">Persistencia:</span> <span id="statusPersistence" class="status-value unknown">—</span></div>
+    <div class="status-item"><span class="status-label">Storage keys:</span> <span id="statusStorageKeys" class="status-value">—</span></div>
+  </div>
+
+  <template id="logEntryTemplate">
+    <div class="log-entry">
+      <span class="log-timestamp"></span>
+      <span class="log-source"></span>
+      <span class="log-message"></span>
+      <pre class="log-data"></pre>
+    </div>
+  </template>
+
+  <script type="module">
+    // ============================================================
+    // CP008 Multi-tab Session Persistence Experiment
+    // Instrumentación temporal - NO modificar archivos de escinco
+    // ============================================================
+
+    // ---- Configuración ----
+    const STORAGE_PREFIX = 'cp008_exp_';
+    const HEARTBEAT_INTERVAL = 2000;
+    const STORAGE_SYNC_INTERVAL = 1000;
+
+    // ---- Estado ----
+    let firebaseInitialized = false;
+    let auth = null;
+    let app = null;
+    let instanceId = null;
+    let tabLabel = 'A';
+    let heartbeatTimer = null;
+    let storageSyncTimer = null;
+    let currentUser = null;
+    let currentPersistence = 'UNKNOWN';
+    let authStateUnsubscribe = null;
+    let scenarioRunning = false;
+
+    // Logs
+    const localLogs = [];
+    const remoteLogs = [];
+
+    // ---- Utilidades ----
+    function generateInstanceId() {
+      return 'inst_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+    }
+
+    function nowISO() {
+      return new Date().toISOString();
+    }
+
+    function nowTimestamp() {
+      const d = new Date();
+      return d.toISOString().slice(11, 23); // HH:MM:SS.mmm
+    }
+
+    // ---- Firebase Auth storage key detection ----
+    function getFirebaseAuthKeys(apiKey) {
+      // Firebase Auth almacena la sesión bajo claves como:
+      // localStorage: `firebase:authUser:${apiKey}:[...]`
+      // sessionStorage: mismo patrón
+      // El formato exacto puede variar; detectamos por prefijo
+      return {
+        prefix: `firebase:authUser:${apiKey}:`,
+        localPrefix: `firebase:authUser:${apiKey}:`,
+        sessionPrefix: `firebase:authUser:${apiKey}:`
+      };
+    }
+
+    function scanStorageKeys(apiKey) {
+      const prefix = `firebase:authUser:${apiKey}:`;
+      const local = [], session = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(prefix)) local.push(k);
+        }
+      } catch (e) { /* ignore */ }
+      try {
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith(prefix)) session.push(k);
+        }
+      } catch (e) { /* ignore */ }
+      return { local, session };
+    }
+
+    function detectEffectivePersistence(apiKey) {
+      const { local, session } = scanStorageKeys(apiKey);
+      if (local.length > 0 && session.length === 0) return 'LOCAL';
+      if (session.length > 0 && local.length === 0) return 'SESSION';
+      if (local.length > 0 && session.length > 0) return 'BOTH';
+      return 'NONE';
+    }
+
+    // ---- Logging ----
+    function addLocalLog(type, message, data = {}) {
+      const entry = {
+        t: nowISO(),
+        ts: nowTimestamp(),
+        src: instanceId,
+        lbl: tabLabel,
+        type,
+        msg: message,
+        data: sanitizeData(data)
+      };
+      localLogs.push(entry);
+      renderLocalLog();
+      broadcastLog(entry);
+    }
+
+    function addRemoteLog(entry) {
+      if (entry.src === instanceId) return; // No duplicar propios
+      remoteLogs.push(entry);
+      renderRemoteLog();
+    }
+
+    function sanitizeData(data) {
+      // Eliminar campos sensibles
+      const safe = { ...data };
+      delete safe.accessToken;
+      delete safe.refreshToken;
+      delete safe.idToken;
+      delete safe.password;
+      delete safe.email;
+      if (safe.user) {
+        safe.user = { uid: safe.user.uid, isAnonymous: safe.user.isAnonymous };
+      }
+      return safe;
+    }
+
+    function renderLocalLog() {
+      const el = document.getElementById('localLog');
+      if (!el) return;
+      el.innerHTML = localLogs.map(e => renderLogEntry(e, true)).join('');
+      document.getElementById('localLogCount').textContent = `${localLogs.length} entradas`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function renderRemoteLog() {
+      const el = document.getElementById('remoteLog');
+      if (!el) return;
+      el.innerHTML = remoteLogs.map(e => renderLogEntry(e, false)).join('');
+      document.getElementById('remoteLogCount').textContent = `${remoteLogs.length} entradas`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function renderLogEntry(e, isLocal) {
+      const cls = ['log-entry', e.type];
+      const dataStr = Object.keys(e.data).length ? JSON.stringify(e.data, null, 2) : '';
+      return `<div class="${cls.join(' ')}">
+        <span class="log-timestamp">${e.ts}</span>
+        <span class="log-source">[${e.lbl}]</span>
+        <span class="log-message">${e.msg}</span>
+        ${dataStr ? `<pre class="log-data">${dataStr}</pre>` : ''}
+      </div>`;
+    }
+
+    function broadcastLog(entry) {
+      try {
+        const key = STORAGE_PREFIX + 'log_broadcast';
+        const payload = JSON.stringify({ ...entry, _broadcast: true, _ts: Date.now() });
+        localStorage.setItem(key, payload);
+        // Disparar evento storage en otras pestañas
+        localStorage.removeItem(key);
+      } catch (e) { /* ignore */ }
+    }
+
+    // ---- Cross-tab communication ----
+    function setupStorageListener() {
+      window.addEventListener('storage', (e) => {
+        if (e.key && e.key.startsWith(STORAGE_PREFIX + 'log_broadcast')) {
+          try {
+            const entry = JSON.parse(e.newValue);
+            if (entry && entry._broadcast && entry.src !== instanceId) {
+              addRemoteLog(entry);
+            }
+          } catch (_) { /* ignore */ }
+        }
+        // Heartbeat detection
+        if (e.key === STORAGE_PREFIX + 'heartbeat') {
+          updateRemoteTabsList();
+        }
+      });
+    }
+
+    let knownTabs = new Map(); // instanceId -> { label, lastSeen, tabLabel }
+    function updateRemoteTabsList() {
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(STORAGE_PREFIX + 'heartbeat_')) {
+            const data = JSON.parse(localStorage.getItem(k));
+            if (data && data.instanceId !== instanceId) {
+              knownTabs.set(data.instanceId, {
+                label: data.label,
+                tabLabel: data.tabLabel,
+                lastSeen: data.ts
+              });
+            }
+          }
+        }
+      } catch (_) { /* ignore */ }
+    }
+
+    function startHeartbeat() {
+      if (heartbeatTimer) return;
+      heartbeatTimer = setInterval(() => {
+        try {
+          localStorage.setItem(STORAGE_PREFIX + 'heartbeat_' + instanceId, JSON.stringify({
+            instanceId,
+            label: tabLabel,
+            tabLabel: tabLabel,
+            ts: nowISO()
+          }));
+        } catch (_) { /* ignore */ }
+        updateRemoteTabsList();
+      }, HEARTBEAT_INTERVAL);
+    }
+
+    function stopHeartbeat() {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+      try { localStorage.removeItem(STORAGE_PREFIX + 'heartbeat_' + instanceId); } catch (_) {}
+    }
+
+    // ---- Status bar updates ----
+    function updateStatusBar() {
+      const keys = scanStorageKeys(getApiKey());
+      document.getElementById('statusUid').textContent = currentUser?.uid || '—';
+      document.getElementById('statusUid').className = 'status-value' + (currentUser ? ' authenticated' : ' unauthenticated');
+      document.getElementById('statusEmail').textContent = currentUser?.email || '—';
+      document.getElementById('statusAnon').textContent = currentUser?.isAnonymous ? 'Sí' : (currentUser ? 'No' : '—');
+      document.getElementById('statusPersistence').textContent = currentPersistence;
+      document.getElementById('statusPersistence').className = 'status-value ' + currentPersistence.toLowerCase();
+      document.getElementById('statusStorageKeys').textContent = `L:${keys.local.length} S:${keys.session.length}`;
+    }
+
+    // ---- Firebase initialization ----
+    function getApiKey() {
+      return document.getElementById('cfgApiKey')?.value?.trim() || '';
+    }
+
+    function getAuthDomain() {
+      return document.getElementById('cfgAuthDomain')?.value?.trim() || '';
+    }
+
+    function getProjectId() {
+      return document.getElementById('cfgProjectId')?.value?.trim() || '';
+    }
+
+    async function initFirebase() {
+      const apiKey = getApiKey();
+      const authDomain = getAuthDomain();
+      const projectId = getProjectId();
+
+      if (!apiKey || !authDomain || !projectId) {
+        alert('Completa API Key, Auth Domain y Project ID');
+        return;
+      }
+
+      try {
+        const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
+        const { getAuth, onAuthStateChanged, setPersistence, browserLocalPersistence, browserSessionPersistence } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
+
+        const firebaseConfig = { apiKey, authDomain, projectId };
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+
+        // Detectar persistencia actual al inicio
+        const eff = detectEffectivePersistence(apiKey);
+        currentPersistence = eff;
+        addLocalLog('event', `Persistencia efectiva detectada: ${eff}`, { localKeys: scanStorageKeys(apiKey).local.length, sessionKeys: scanStorageKeys(apiKey).session.length });
+
+        // Auth state listener
+        authStateUnsubscribe = onAuthStateChanged(auth, async (user) => {
+          currentUser = user;
+          const eff = detectEffectivePersistence(apiKey);
+          currentPersistence = eff;
+          addLocalLog('auth', user ? 'Auth state: LOGGED_IN' : 'Auth state: LOGGED_OUT', {
+            uid: user?.uid,
+            isAnonymous: user?.isAnonymous,
+            email: user?.email,
+            persistence: eff
+          });
+          updateUIState(user);
+        });
+
+        firebaseInitialized = true;
+        document.getElementById('firebaseStatus').textContent = 'Firebase: inicializado ✓';
+        document.getElementById('firebaseStatus').className = 'status-value authenticated';
+        addLocalLog('event', 'Firebase inicializado', { apiKey: apiKey.slice(0, 8) + '...' });
+        updateUIState(null);
+        updateStatusBar();
+      } catch (e) {
+        addLocalLog('error', 'Error inicializando Firebase', { message: e.message, code: e.code });
+        console.error(e);
+      }
+    }
+
+    function getAuth() {
+      return auth;
+    }
+
+    // ---- UI State ----
+    function updateUIState(user) {
+      const loggedIn = !!user;
+      document.getElementById('authStatus').textContent = loggedIn ? 'Autenticado' : 'No autenticado';
+      document.getElementById('authStatus').className = 'status-value ' + (loggedIn ? 'authenticated' : 'unauthenticated');
+      document.getElementById('btnLogout').disabled = !loggedIn;
+      document.getElementById('btnSetLocal').disabled = !loggedIn;
+      document.getElementById('btnSetSession').disabled = !loggedIn;
+      if (loggedIn) {
+        document.getElementById('statusUid').textContent = user.uid;
+        document.getElementById('statusEmail').textContent = user.email || '(anónimo)';
+        document.getElementById('statusAnon').textContent = user.isAnonymous ? 'Sí' : 'No';
+      } else {
+        document.getElementById('statusUid').textContent = '—';
+        document.getElementById('statusEmail').textContent = '—';
+        document.getElementById('statusAnon').textContent = '—';
+      }
+      updateStatusBar();
+    }
+
+    // ---- Tab registration ----
+    function registerTab() {
+      instanceId = generateInstanceId();
+      tabLabel = document.getElementById('tabLabel').value.toUpperCase().slice(0, 1) || 'A';
+      document.getElementById('tabInstanceId').textContent = `Instancia: ${instanceId} (Etiqueta: ${tabLabel})`;
+      document.getElementById('btnHeartbeat').disabled = false;
+      addLocalLog('event', `Pestaña registrada como ${tabLabel}`, { instanceId, tabLabel });
+      updateUIState(currentUser);
+    }
+
+    // ---- Auth operations ----
+    async function loginAnonymous() {
+      if (!firebaseInitialized) return addLocalLog('error', 'Firebase no inicializado');
+      try {
+        addLocalLog('event', 'Iniciando login anónimo...');
+        const { signInAnonymously } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
+        const result = await signInAnonymously(auth);
+        addLocalLog('event', 'Login anónimo exitoso', { uid: result.user.uid });
+      } catch (e) {
+        addLocalLog('error', 'Error login anónimo', { message: e.message, code: e.code });
+      }
+    }
+
+    async function logout() {
+      if (!firebaseInitialized) return;
+      try {
+        addLocalLog('event', 'Cerrando sesión...');
+        const { signOut } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
+        await signOut(auth);
+        addLocalLog('event', 'Logout exitoso');
+      } catch (e) {
+        addLocalLog('error', 'Error logout', { message: e.message, code: e.code });
+      }
+    }
+
+    async function setPersistenceLocal() {
+      if (!firebaseInitialized || !currentUser) return;
+      try {
+        addLocalLog('event', 'Cambiando persistencia a LOCAL...');
+        const { browserLocalPersistence, setPersistence } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
+        await setPersistence(auth, browserLocalPersistence);
+        currentPersistence = 'LOCAL';
+        addLocalLog('local', 'setPersistence(LOCAL) resuelto', { persistence: 'LOCAL' });
+        updateStatusBar();
+      } catch (e) {
+        addLocalLog('error', 'Error setPersistence LOCAL', { message: e.message, code: e.code });
+      }
+    }
+
+    async function setPersistenceSession() {
+      if (!firebaseInitialized || !currentUser) return;
+      try {
+        addLocalLog('event', 'Cambiando persistencia a SESSION...');
+        const { browserSessionPersistence, setPersistence } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
+        await setPersistence(auth, browserSessionPersistence);
+        currentPersistence = 'SESSION';
+        addLocalLog('session', 'setPersistence(SESSION) resuelto', { persistence: 'SESSION' });
+        updateStatusBar();
+      } catch (e) {
+        addLocalLog('error', 'Error setPersistence SESSION', { message: e.message, code: e.code });
+      }
+    }
+
+    // ---- Escenarios automatizados ----
+    async function runScenario(name) {
+      if (scenarioRunning) return addLocalLog('warn', 'Ya hay un escenario en curso');
+      scenarioRunning = true;
+      addLocalLog('event', `=== INICIO ESCENARIO: ${name} ===`);
+
+      try {
+        switch (name) {
+          case 'baseline-session':
+            await runBaselineSession();
+            break;
+          case 'baseline-local':
+            await runBaselineLocal();
+            break;
+          case 'session-to-local':
+            await runSessionToLocal();
+            break;
+          case 'local-to-session':
+            await runLocalToSession();
+            break;
+          case 'close-tab-a':
+            await simulateCloseTabA();
+            break;
+        }
+      } catch (e) {
+        addLocalLog('error', `Error en escenario ${name}`, { message: e.message });
+      } finally {
+        scenarioRunning = false;
+        addLocalLog('event', `=== FIN ESCENARIO: ${name} ===`);
+      }
+    }
+
+    async function runBaselineSession() {
+      addLocalLog('event', 'Baseline: configurar SESSION en ambas pestañas');
+      if (currentUser && currentPersistence !== 'SESSION') {
+        await setPersistenceSession();
+      }
+      addLocalLog('event', 'Verificar estado en ambas pestañas. En TAB B: debe mostrar SESSION y autenticado.');
+      addLocalLog('event', 'Cerrar TAB A (simulado) → TAB B debe perder sesión (sessionStorage es por pestaña).');
+    }
+
+    async function runBaselineLocal() {
+      addLocalLog('event', 'Baseline: configurar LOCAL en ambas pestañas');
+      if (currentUser && currentPersistence !== 'LOCAL') {
+        await setPersistenceLocal();
+      }
+      addLocalLog('event', 'Verificar estado en ambas pestañas. En TAB B: debe mostrar LOCAL y autenticado.');
+      addLocalLog('event', 'Cerrar TAB A (simulado) → TAB B debe mantener sesión (localStorage compartido).');
+    }
+
+    async function runSessionToLocal() {
+      addLocalLog('event', 'ESCENARIO: SESSION → LOCAL');
+      if (!currentUser) return addLocalLog('error', 'Requiere usuario autenticado');
+      if (currentPersistence !== 'SESSION') {
+        addLocalLog('event', 'Asegurando SESSION inicial...');
+        await setPersistenceSession();
+      }
+      addLocalLog('event', 'Verificar TAB B: debe estar en SESSION');
+      addLocalLog('event', 'Cambiando a LOCAL en TAB A...');
+      await setPersistenceLocal();
+      addLocalLog('event', 'Verificar TAB A: LOCAL ✓');
+      addLocalLog('event', 'VERIFICAR TAB B: ¿muestra LOCAL? ¿Sigue autenticado?');
+      addLocalLog('event', 'Cerrar TAB A → Verificar TAB B: ¿mantiene sesión?');
+    }
+
+    async function runLocalToSession() {
+      addLocalLog('event', 'ESCENARIO: LOCAL → SESSION');
+      if (!currentUser) return addLocalLog('error', 'Requiere usuario autenticado');
+      if (currentPersistence !== 'LOCAL') {
+        addLocalLog('event', 'Asegurando LOCAL inicial...');
+        await setPersistenceLocal();
+      }
+      addLocalLog('event', 'Verificar TAB B: debe estar en LOCAL');
+      addLocalLog('event', 'Cambiando a SESSION en TAB A...');
+      await setPersistenceSession();
+      addLocalLog('event', 'Verificar TAB A: SESSION ✓');
+      addLocalLog('event', 'VERIFICAR TAB B: ¿muestra SESSION? ¿Sigue autenticado? (Puede perder sesión al migrar LOCAL→SESSION)');
+      addLocalLog('event', 'Cerrar TAB A → Verificar TAB B: ¿pierde sesión? (sessionStorage es por pestaña)');
+    }
+
+    async function simulateCloseTabA() {
+      addLocalLog('event', 'SIMULACIÓN: Cerrar TAB A');
+      addLocalLog('event', 'En navegador real: cerrar pestaña TAB A');
+      addLocalLog('event', 'Verificar TAB B: ¿mantiene o pierde sesión según persistencia actual?');
+    }
+
+    // ---- Logs export ----
+    function clearLogs() {
+      localLogs.length = 0;
+      remoteLogs.length = 0;
+      renderLocalLog();
+      renderRemoteLog();
+    }
+
+    function exportLogs() {
+      const data = {
+        instanceId,
+        tabLabel,
+        timestamp: nowISO(),
+        localLogs,
+        remoteLogs,
+        finalState: {
+          currentUser: currentUser ? { uid: currentUser.uid, isAnonymous: currentUser.isAnonymous, email: currentUser.email } : null,
+          currentPersistence,
+          storageKeys: scanStorageKeys(getApiKey())
+        }
+      };
+      downloadJSON(data, `cp008_${tabLabel}_${instanceId}_${Date.now()}.json`);
+    }
+
+    function exportCombined() {
+      // Combinar y ordenar cronológicamente
+      const all = [
+        ...localLogs.map(e => ({ ...e, _source: 'local' })),
+        ...remoteLogs.map(e => ({ ...e, _source: 'remote' }))
+      ].sort((a, b) => new Date(a.t) - new Date(b.t));
+
+      const data = {
+        experiment: 'CP008',
+        timestamp: nowISO(),
+        tabs: {
+          local: { instanceId, tabLabel },
+          remoteCount: remoteLogs.length
+        },
+        combinedLog: all
+      };
+      downloadJSON(data, `cp008_combined_${Date.now()}.json`);
+    }
+
+    function downloadJSON(obj, filename) {
+      const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // ---- Event listeners ----
+    document.getElementById('btnInitFirebase').addEventListener('click', initFirebase);
+    document.getElementById('btnRegisterTab').addEventListener('click', registerTab);
+    document.getElementById('btnHeartbeat').addEventListener('click', () => {
+      if (heartbeatTimer) { stopHeartbeat(); document.getElementById('btnHeartbeat').textContent = 'Iniciar heartbeat'; }
+      else { startHeartbeat(); document.getElementById('btnHeartbeat').textContent = 'Detener heartbeat'; }
+    });
+    document.getElementById('btnLoginAnon').addEventListener('click', loginAnonymous);
+    document.getElementById('btnLogout').addEventListener('click', logout);
+    document.getElementById('btnSetLocal').addEventListener('click', setPersistenceLocal);
+    document.getElementById('btnSetSession').addEventListener('click', setPersistenceSession);
+    document.getElementById('btnClearLogs').addEventListener('click', clearLogs);
+    document.getElementById('btnExportLogs').addEventListener('click', exportLogs);
+    document.getElementById('btnExportCombined').addEventListener('click', exportCombined);
+    document.getElementById('tabLabel').addEventListener('input', (e) => {
+      e.target.value = e.target.value.toUpperCase().slice(0, 1);
+    });
+
+    // Scenario buttons
+    document.querySelectorAll('.scenario-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (scenarioRunning) return;
+        document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        runScenario(btn.dataset.scenario);
+      });
+    });
+
+    // Tab label sync
+    document.getElementById('tabLabel').addEventListener('change', () => {
+      if (instanceId) {
+        tabLabel = document.getElementById('tabLabel').value.toUpperCase().slice(0, 1) || 'A';
+        addLocalLog('event', `Etiqueta cambiada a ${tabLabel}`);
+      }
+    });
+
+    // Cleanup on unload
+    window.addEventListener('beforeunload', () => {
+      stopHeartbeat();
+      if (authStateUnsubscribe) authStateUnsubscribe();
+    });
+
+    // Init
+    instanceId = generateInstanceId();
+    document.getElementById('tabInstanceId').textContent = `Instancia: ${instanceId} (pendiente registro)`;
+    setupStorageListener();
+    updateRemoteTabsList();
+  </script>
+</body>
+</html>

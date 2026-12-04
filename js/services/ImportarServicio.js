@@ -10,7 +10,7 @@ import {
     db,
     actualizarPreferencias
 } from "../../firebase/firestore.js"
-import { buscarActivoPorSimbolo } from "../repositories/ActivoRepositorio.js"
+import { buscarActivoPorSimbolo, crearActivo } from "../repositories/ActivoRepositorio.js"
 import { cacheCapa } from "../core/cache.js"
 
 // ============================================
@@ -217,7 +217,7 @@ async function importarActivos(uid, activos, resultado, activoIdMap) {
 
             if (!existente) {
                 const { id: _id, ...datosLimpios } = activo
-                const nuevoId = await crearActivo(uid, deserializarFechas(datosLimpios, CAMPOS_FECHA))
+                const nuevoId = await crearActivo(uid, deserializarFechas(datosLimpios, CAMPOS_FECHA), { validarApiSimbolo: true })
                 activoIdMap.set(activo.id, nuevoId)
                 resultado.activos++
             } else {
@@ -229,16 +229,6 @@ async function importarActivos(uid, activos, resultado, activoIdMap) {
             resultado.errores.push(`Activo ${activo.simbolo}: ${error.message}`)
         }
     }
-}
-
-async function crearActivo(uid, datos) {
-    const referencia = collection(db, "usuarios", uid, "activos")
-    const resultado = await addDoc(referencia, {
-        ...datos,
-        fechaCreacion: datos.fechaCreacion || serverTimestamp()
-    })
-    cacheCapa.invalidar(uid, "activos")
-    return resultado.id
 }
 
 /**

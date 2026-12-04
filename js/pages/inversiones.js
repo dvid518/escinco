@@ -4,9 +4,9 @@ import { fechaLocalISO, getFechaHoy, parseFechaLocal } from "../core/fechas.js"
 import { obtenerPosicionesConValor } from "../services/PosicionServicio.js"
 import {
     buscarActivoPorSimbolo,
-    crearActivo,
     marcarFavoritoActivo
 } from "../repositories/ActivoRepositorio.js"
+import { crearActivoConValidacion } from "../services/ActivoServicio.js"
 import { eliminarPosicion } from "../repositories/PosicionRepositorio.js"
 import {
     obtenerEstrategias,
@@ -38,6 +38,7 @@ import {
 } from "../services/PrecioServicio.js"
 import { crearGraficoEvolucionPrecio, destruirGrafico } from "../ui/graficos.js"
 import { abrirModal, estaAbierto, contenidoDesdeTemplate, contenidoDesdeFilas } from "../ui/modal.js"
+import { inicializarAutocompletarActivo } from "../ui/autocompletarActivo.js"
 import { mostrarNotificacion } from "../ui/notificaciones.js"
 import { ofrecerDeshacer } from "../services/DeshacerServicio.js"
 import { obtenerCuentas, restaurarDocumento } from "../../firebase/firestore.js"
@@ -856,6 +857,8 @@ export function abrirModalEstrategia(estrategia = null) {
         }
     })
 
+    let autocompleteApi = null
+
     abrirModal({
         titulo: esEdicion ? "Editar estrategia" : "Nueva estrategia",
         contenido,
@@ -915,10 +918,26 @@ export function abrirModalEstrategia(estrategia = null) {
                 mostrarNotificacion("error", `Error: ${error.message}`)
                 return false
             }
+        },
+        onClose: () => {
+            if (autocompleteApi) autocompleteApi.destruir()
         }
     })
 
+    // Inicializar autocompletado en el input de símbolo
     setTimeout(async () => {
+        const inputSimbolo = document.getElementById("estrategia-simbolo")
+        if (inputSimbolo && !inputSimbolo.dataset.autocompletarIniciado) {
+            inputSimbolo.dataset.autocompletarIniciado = "1"
+            autocompleteApi = inicializarAutocompletarActivo(inputSimbolo, {
+                tipo: "todos",
+                onSeleccion: (activo) => {
+                    // Solo actualizar el símbolo (el modelo Estrategia no tiene más campos)
+                    inputSimbolo.value = activo.simbolo
+                    inputSimbolo.dispatchEvent(new Event("input", { bubbles: true }))
+                }
+            })
+        }
         await cargarCuentasEnSelect("estrategia-cuenta")
 
         const cuentaSelect = document.getElementById("estrategia-cuenta")
@@ -1302,6 +1321,9 @@ export function abrirModalCompra() {
         html: { fecha: contenidoDesdeTemplate("tpl-grupo-campo-fecha", { valores: campoFecha("compra-fecha", hoy) }) }
     })
 
+    let autocompleteApi = null
+    let simboloSeleccionadoViaAutocomplete = ""
+
     abrirModal({
         titulo: "Comprar activo",
         contenido,
@@ -1322,13 +1344,42 @@ export function abrirModalCompra() {
             if (!cantidad || cantidad <= 0) { mostrarNotificacion("error", "La cantidad debe ser mayor a 0"); return false }
             if (!precio || precio <= 0) { mostrarNotificacion("error", "El precio debe ser mayor a 0"); return false }
 
+            const fuente = document.getElementById("compra-fuente")?.value || "manual"
+            const apiSimbolo = document.getElementById("compra-apisimbolo")?.value.trim().toUpperCase() || null
+
+            // Validación explícita de apiSimbolo antes de crear (feedback inmediato)
+            if (fuente === "api" && apiSimbolo) {
+                try {
+                    const { CatalogoServicio } = await import("../services/CatalogoServicio.js")
+                    const exchange = tipo === "crypto" ? "BINANCE" : "YAHOO"
+                    const detalle = await CatalogoServicio.obtenerDetalleActivo(apiSimbolo, exchange)
+                    if (!detalle) {
+                        mostrarNotificacion("error", `El símbolo "${apiSimbolo}" no existe en ${exchange === "BINANCE" ? "Binance" : "Yahoo Finance"}.`)
+                        return false
+                    }
+                    if (detalle.simbolo.toUpperCase() !== simbolo) {
+                        mostrarNotificacion("error", `El símbolo API "${apiSimbolo}" (${detalle.simbolo}) no coincide con el símbolo "${simbolo}".`)
+                        return false
+                    }
+                } catch (error) {
+                    if (error.name === "AbortError" || error.message.includes("tardó demasiado") || error.message.includes("network") || error.message.includes("Failed to fetch")) {
+                        mostrarNotificacion("error", `No se pudo verificar el símbolo en ${tipo === "crypto" ? "Binance" : "Yahoo Finance"} (problema de conexión). Intenta más tarde.`)
+                        return false
+                    }
+                    if (error.message.includes("no existe") || error.message.includes("inválido")) {
+                        mostrarNotificacion("error", error.message)
+                        return false
+                    }
+                    mostrarNotificacion("error", `Error verificando el símbolo: ${error.message}`)
+                    return false
+                }
+            }
+
             try {
                 let activo = await buscarActivoPorSimbolo(uid, simbolo)
                 if (!activo) {
                     if (!nombre) { mostrarNotificacion("error", "El nombre del activo es obligatorio para activos nuevos"); return false }
-                    const fuente = document.getElementById("compra-fuente")?.value || "manual"
-                    const apiSimbolo = document.getElementById("compra-apisimbolo")?.value.trim().toUpperCase() || null
-                    await crearActivo(uid, {
+                    await crearActivoConValidacion(uid, {
                         nombre,
                         simbolo,
                         tipo,
@@ -1359,10 +1410,66 @@ export function abrirModalCompra() {
                 mostrarNotificacion("error", `Error: ${error.message}`)
                 return false
             }
+        },
+        onClose: () => {
+            if (autocompleteApi) autocompleteApi.destruir()
         }
     })
 
-    setTimeout(() => cargarCuentasEnSelect("compra-cuenta"), 200)
+    // Inicializar autocompletado en el input de símbolo
+    setTimeout(() => {
+        const inputSimbolo = document.getElementById("compra-simbolo")
+        if (inputSimbolo && !inputSimbolo.dataset.autocompletarIniciado) {
+            inputSimbolo.dataset.autocompletarIniciado = "1"
+            autocompleteApi = inicializarAutocompletarActivo(inputSimbolo, {
+                tipo: "todos",
+                onSeleccion: (activo) => {
+                    simboloSeleccionadoViaAutocomplete = activo.simbolo
+
+                    // Rellenar campos automáticamente
+                    const nombreInput = document.getElementById("compra-nombre")
+                    const tipoSelect = document.getElementById("compra-tipo")
+                    const fuenteSelect = document.getElementById("compra-fuente")
+                    const apiSimboloInput = document.getElementById("compra-apisimbolo")
+
+                    if (nombreInput && !nombreInput.value) nombreInput.value = activo.nombre
+                    if (tipoSelect) tipoSelect.value = activo.tipo
+                    if (fuenteSelect) fuenteSelect.value = "api"
+                    if (apiSimboloInput && !apiSimboloInput.value) apiSimboloInput.value = activo.apiSimbolo ?? ""
+
+                    // Disparar evento input para que reaccionen listeners
+                    nombreInput?.dispatchEvent(new Event("input", { bubbles: true }))
+                    tipoSelect?.dispatchEvent(new Event("change", { bubbles: true }))
+                    fuenteSelect?.dispatchEvent(new Event("change", { bubbles: true }))
+                    apiSimboloInput?.dispatchEvent(new Event("input", { bubbles: true }))
+                }
+            })
+
+            // Detectar edición manual del símbolo tras selección por autocomplete
+            inputSimbolo.addEventListener("input", () => {
+                const valorActual = inputSimbolo.value.trim().toUpperCase()
+                if (simboloSeleccionadoViaAutocomplete && valorActual !== simboloSeleccionadoViaAutocomplete) {
+                    // Usuario editó manualmente: limpiar campos derivados y restablecer a manual
+                    simboloSeleccionadoViaAutocomplete = ""
+                    const nombreInput = document.getElementById("compra-nombre")
+                    const tipoSelect = document.getElementById("compra-tipo")
+                    const fuenteSelect = document.getElementById("compra-fuente")
+                    const apiSimboloInput = document.getElementById("compra-apisimbolo")
+
+                    if (nombreInput) nombreInput.value = ""
+                    if (tipoSelect) tipoSelect.value = "accion"
+                    if (fuenteSelect) fuenteSelect.value = "manual"
+                    if (apiSimboloInput) apiSimboloInput.value = ""
+
+                    nombreInput?.dispatchEvent(new Event("input", { bubbles: true }))
+                    tipoSelect?.dispatchEvent(new Event("change", { bubbles: true }))
+                    fuenteSelect?.dispatchEvent(new Event("change", { bubbles: true }))
+                    apiSimboloInput?.dispatchEvent(new Event("input", { bubbles: true }))
+                }
+            })
+        }
+        cargarCuentasEnSelect("compra-cuenta")
+    }, 200)
 }
 
 // ============================================

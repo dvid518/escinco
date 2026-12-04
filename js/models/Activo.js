@@ -25,6 +25,18 @@ export class Activo {
         if (this.ultimoPrecio < 0) {
             throw new Error("El precio no puede ser negativo")
         }
+
+        // Validar fuente
+        const fuentesValidas = ["manual", "api", "broker"]
+        if (!fuentesValidas.includes(this.fuente)) {
+            throw new Error(`Fuente inválida: "${this.fuente}". Debe ser: ${fuentesValidas.join(", ")}`)
+        }
+
+        // Si fuente es api, apiSimbolo no puede ser string vacío
+        if (this.fuente === "api" && this.apiSimbolo !== null && this.apiSimbolo !== undefined && this.apiSimbolo.trim() === "") {
+            throw new Error("Si la fuente es 'api', apiSimbolo no puede estar vacío")
+        }
+
         return true
     }
 

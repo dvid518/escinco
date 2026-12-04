@@ -137,11 +137,13 @@ const SHELL_ASSETS = [
     "/js/ui/skeletons.js",
     "/js/ui/scrollEdges.js",
     "/js/ui/animaciones.js",
+    "/js/ui/heroAnimation.js",
     "/js/ui/seleccion.js",
     "/js/ui/seleccionVisual.js",
     "/js/ui/etiquetas.js",
     "/js/ui/accionesLista.js",
     "/js/ui/doodles.js",
+    "/js/ui/autocompletarActivo.js",
 
     // JS models
     "/js/models/Activo.js",
@@ -196,6 +198,7 @@ const SHELL_ASSETS = [
     "/js/services/IaServicio.js",
     "/js/services/ContextoServicio.js",
     "/js/services/VozServicio.js",
+    "/js/services/CatalogoServicio.js",
 
     // JS firebase
     "/firebase/firebaseClient.js",

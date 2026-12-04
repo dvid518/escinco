@@ -3,6 +3,7 @@ import { sesion } from "../core/sesion.js"
 import { icono } from "../core/iconos.js"
 import { esqueletoContenedor, skeletonMarkup } from "../ui/skeletons.js"
 import { animarEntrada } from "../ui/animaciones.js"
+import { cacheCapa } from "../core/cache.js"
 import {
     obtenerCuentas,
     obtenerMovimientos,
@@ -827,8 +828,6 @@ async function mostrarDetalleCuenta() {
             info: panelInfo
         }
     }))
-    const listaMovsCuenta = panel.querySelector("#lista-movimientos-cuenta")
-    if (listaMovsCuenta) listaMovsCuenta.replaceChildren(esqueletoContenedor("list", 3))
 
     await cargarMovimientosDeCuenta(visto, movimientos)
     animarEntrada(panel, { duracion: 180, contexto: "cuenta-panel" })
@@ -1181,6 +1180,9 @@ async function cargarMovimientosDeCuenta(cuenta, movimientosCargados = null) {
     const contenedorTotales = document.getElementById("totales-movimientos-cuenta")
     contenedor.setAttribute("aria-busy", "true")
     contenedor.replaceChildren(esqueletoContenedor("list", 3))
+
+    // Forzar paint del esqueleto antes de procesar (movimientosCargados evita await)
+    await Promise.resolve()
 
     limpiar()
     cardConAccionesCuenta = null
@@ -1775,11 +1777,7 @@ export function archivarCuentaSeleccionada() {
             confirmText: "Forzar archivo",
             cancelText: "Cancelar",
             onConfirm: () => {
-                cambiarEstadoCuenta(cuenta.id, "archivada")
-                mostrarNotificacion(
-                    "warning",
-                    "Cuenta archivada a la fuerza: revisa movimientos, posiciones, trades, órdenes, pendientes y metas relacionados"
-                )
+                archivarConDeshacer(cuenta.id, true)
                 return true
             }
         })
@@ -1795,7 +1793,7 @@ export function archivarCuentaSeleccionada() {
         confirmText: "Archivar",
         cancelText: "Cancelar",
         onConfirm: () => {
-            cambiarEstadoCuenta(cuenta.id, "archivada")
+            archivarConDeshacer(cuenta.id, false)
             return true
         }
     })
@@ -1810,22 +1808,91 @@ function saldoParaRegla(cuenta) {
         : (cuenta.saldoInicial || 0)
 }
 
-async function cambiarEstadoCuenta(id, estado) {
-    try {
-        await actualizarCuenta(uid, id, { estado })
-        // Archivar el padre archiva también a sus hijas.
-        const raiz = cuentas.find(c => c.id === id)
-        if (raiz) {
-            for (const h of familiaDe(raiz, cuentas).filter(c => c.id !== id)) {
-                await actualizarCuenta(uid, h.id, { estado })
-            }
-        }
-        await cargarCuentas()
-        mostrarNotificacion("exito", estado === "activa" ? "Cuenta desarchivada" : "Cuenta archivada")
-    } catch (error) {
-        console.error(`Error cambiando estado a "${estado}":`, error)
-        mostrarNotificacion("error", `No se pudo cambiar el estado: ${error.message}`)
+/**
+ * Captura el estado previo de la familia, archiva y ofrece Deshacer.
+ * - Solo archiva cuentas que estaban "activa".
+ * - No reactiva subcuentas que ya estaban "archivada".
+ * - Ofrece Deshacer tras completar; restaura cada cuenta a su estado original.
+ * - Fallos parciales se comunican honestamente (no éxito falso).
+ */
+async function archivarConDeshacer(cuentaId, _forzado) {
+    // 1. Capturar estado previo de TODA la familia (padre + hijas)
+    const raiz = cuentas.find(c => c.id === cuentaId)
+    if (!raiz) {
+        mostrarNotificacion("error", "Cuenta no encontrada")
+        return
     }
+    const familia = familiaDe(raiz, cuentas)
+    const estadoPrevio = new Map(familia.map(c => [c.id, c.estado || "activa"]))
+
+    // 2. Determinar qué cuentas se van a archivar (solo las que están "activa")
+    const aArchivar = familia.filter(c => (c.estado || "activa") === "activa")
+    const _yaArchivadas = familia.filter(c => (c.estado || "activa") === "archivada")
+
+    if (aArchivar.length === 0) {
+        mostrarNotificacion("info", "Ninguna cuenta activa para archivar")
+        return
+    }
+
+    // 3. Archivar solo las activas
+    let errores = 0
+    for (const cuenta of aArchivar) {
+        try {
+            await actualizarCuenta(uid, cuenta.id, { estado: "archivada" })
+        } catch (error) {
+            console.error(`Error archivando ${cuenta.id}:`, error)
+            errores++
+        }
+    }
+
+    // 4. Recargar y invalidar caché
+    await cargarCuentas()
+    cacheCapa.invalidar(uid, "cuentas")
+
+    // 5. Comunicar resultado honesto
+    if (errores > 0) {
+        mostrarNotificacion(
+            "error",
+            `Se archivaron ${aArchivar.length - errores} de ${aArchivar.length} cuentas (${errores} fallaron)`
+        )
+        // Si hubo fallos, no ofrecemos Deshacer porque el estado es inconsistente
+        return
+    }
+
+    const totalArchivadas = aArchivar.length
+    const mensajeBase = totalArchivadas === 1
+        ? `Cuenta "${raiz.nombre}" archivada`
+        : `Familia "${raiz.nombre}" archivada (${totalArchivadas} cuenta${totalArchivadas === 1 ? "" : "s"})`
+
+    // 6. Ofrecer Deshacer: restaura cada cuenta a su estado original
+    ofrecerDeshacer({
+        mensaje: `${mensajeBase}. ¿Deshacer?`,
+        restaurar: async () => {
+            let restauradas = 0
+            let fallosRestauracion = 0
+            for (const cuenta of familia) {
+                const estadoOriginal = estadoPrevio.get(cuenta.id) || "activa"
+                try {
+                    await actualizarCuenta(uid, cuenta.id, { estado: estadoOriginal })
+                    restauradas++
+                } catch (error) {
+                    console.error(`Error restaurando ${cuenta.id}:`, error)
+                    fallosRestauracion++
+                }
+            }
+            await cargarCuentas()
+            cacheCapa.invalidar(uid, "cuentas")
+            if (fallosRestauracion > 0) {
+                mostrarNotificacion(
+                    "error",
+                    `Restauración parcial: ${restauradas} bien, ${fallosRestauracion} fallaron`
+                )
+            } else {
+                mostrarNotificacion("exito", `${restauradas} cuenta${restauradas === 1 ? "" : "s"} restaurada${restauradas === 1 ? "" : "s"} a su estado anterior`)
+            }
+        },
+        alRestaurar: () => cargarCuentas()
+    })
 }
 
 // Elimina lógicamente una cuenta y su familia mediante el callable backend.
@@ -1835,6 +1902,11 @@ async function cambiarEstadoCuenta(id, estado) {
 async function ejecutarEliminacionLogica(cuenta, forzado) {
     try {
         const resultado = await eliminarCuentaLogica({ cuentaId: cuenta.id, forzado })
+
+        // Invalidar caché ANTES de recargar: la callable modificó Firestore en backend
+        // y no invalida la caché local del cliente.
+        cacheCapa.invalidar(uid, "cuentas")
+
         await cargarCuentas()
 
         if (resultado.yaEliminadas.length > 0 && resultado.procesadas.length === 0) {

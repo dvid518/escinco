@@ -1201,10 +1201,11 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
                 <input type="text" id="estrategia-nombre" class="form-input"
                        placeholder="Ej: DCA mensual VOO" data-tpl="nombre" data-tpl-attr="value" required>
             </div>
-            <div class="form-group">
+            <div class="form-group autocompletar-wrapper">
                 <label for="estrategia-simbolo">Símbolo del activo *</label>
                 <input type="text" id="estrategia-simbolo" class="form-input"
-                       placeholder="Ej: VOO, BTC, AAPL" data-tpl="simbolo" data-tpl-attr="value" required>
+                       placeholder="Ej: VOO, BTC, AAPL" data-tpl="simbolo" data-tpl-attr="value" required
+                       data-autocompletar-activo>
             </div>
             <div class="form-group">
                 <label for="estrategia-cuenta">Cuenta de origen *</label>
@@ -1303,9 +1304,9 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
 
     <template id="tpl-form-compra">
         <form id="form-comprar" class="form-movimiento form-movimiento-grid">
-            <div class="form-group">
+            <div class="form-group autocompletar-wrapper">
                 <label for="compra-simbolo">Símbolo del activo *</label>
-                <input type="text" id="compra-simbolo" class="form-input" placeholder="Ej: VOO, BTC, AAPL" required>
+                <input type="text" id="compra-simbolo" class="form-input" placeholder="Ej: VOO, BTC, AAPL" required data-autocompletar-activo>
             </div>
             <div class="form-group">
                 <label for="compra-nombre">Nombre del activo (solo si es nuevo)</label>

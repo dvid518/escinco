@@ -13,6 +13,7 @@ import {
 import { db } from "../../firebase/firestore.js"
 import { Activo } from "../models/Activo.js"
 import { cacheCapa } from "../core/cache.js"
+import { CatalogoServicio } from "../services/CatalogoServicio.js"
 
 // ============================================
 // ACTIVO REPOSITORIO (por usuario)
@@ -28,9 +29,26 @@ function refActivos(uid) {
 // CREAR
 // --------------------------------------------
 
-export async function crearActivo(uid, datos) {
+/**
+ * Crea un activo.
+ * @param {string} uid
+ * @param {Object} datos
+ * @param {Object} [opciones]
+ * @param {boolean} [opciones.validarApiSimbolo=false] - Si true, valida apiSimbolo contra proveedor cuando fuente === "api"
+ */
+export async function crearActivo(uid, datos, opciones = {}) {
+    const { validarApiSimbolo = false } = opciones
     const activo = new Activo(datos)
     activo.validar()
+
+    // Validación async opcional de apiSimbolo (para importación masiva)
+    if (validarApiSimbolo && activo.fuente === "api" && activo.apiSimbolo) {
+        const exchange = activo.tipo === "crypto" ? "BINANCE" : "YAHOO"
+        const detalle = await CatalogoServicio.obtenerDetalleActivo(activo.apiSimbolo, exchange)
+        if (!detalle) {
+            throw new Error(`apiSimbolo "${activo.apiSimbolo}" no válido en ${exchange === "BINANCE" ? "Binance" : "Yahoo Finance"}`)
+        }
+    }
 
     const referencia = refActivos(uid)
     const resultado = await addDoc(referencia, {
