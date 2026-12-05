@@ -17,6 +17,8 @@ import {
 import { TIPOS_MOVIMIENTO, CONFIG_MOVIMIENTOS } from "../../constants/tiposMovimiento.js"
 import { getFechaHoy } from "../core/fechas.js"
 import { obtenerMeta, obtenerMetas, actualizarMeta } from "../repositories/MetaRepositorio.js"
+import { buscarActivoPorSimbolo } from "../repositories/ActivoRepositorio.js"
+import { actualizarPrecioAutomatico } from "./PrecioServicio.js"
 import { evaluarCreditosYNotificar } from "./CreditoServicio.js"
 import { mostrarNotificacion } from "../ui/notificaciones.js"
 import { cacheCapa } from "../core/cache.js"
@@ -29,6 +31,31 @@ function normalizarFechaFutura(datos) {
         datos.fechaRealizacion = getFechaHoy()
     }
     return datos
+}
+
+/**
+ * Obtiene el precio actual del activo automáticamente.
+ * Se usa al registrar y editar movimientos de activo cuando el usuario no
+ * proveyó un precio. Si el activo no existe o falla la API, lanza error.
+ */
+async function _obtenerPrecioAutomatico(uid, simbolo) {
+    const activo = await buscarActivoPorSimbolo(uid, simbolo)
+    if (!activo) {
+        throw new Error(`No existe el activo "${simbolo}". Créalo primero en Inversiones.`)
+    }
+
+    const resultado = await actualizarPrecioAutomatico(uid, activo)
+
+    if (!resultado?.precio || resultado.precio <= 0) {
+        // Fallback al último precio conocido del activo
+        if (activo.ultimoPrecio && activo.ultimoPrecio > 0) {
+            console.warn(`[WARN] API de precio falló para ${simbolo}, usando último precio conocido: ${activo.ultimoPrecio}`)
+            return activo.ultimoPrecio
+        }
+        throw new Error(`No se pudo obtener precio actual para "${simbolo}". Verifica conexión o ingresa precio manual en el activo.`)
+    }
+
+    return resultado.precio
 }
 
 // ============================================
@@ -360,6 +387,13 @@ export async function registrarMovimiento(uid, tipo, datos) {
 
     normalizarFechaFutura(datos)
 
+    // Precio automático para movimientos de activo (compra/venta/P2P)
+    // El precio escrito por el usuario manda; solo se obtiene automáticamente
+    // si no se proveyó uno válido.
+    if (esMovimientoDeActivo(tipoFinal) && datos.activo && !(datos.precio > 0)) {
+        datos.precio = await _obtenerPrecioAutomatico(uid, datos.activo)
+    }
+
     // Los pagos de tarjeta se limitan a la deuda pendiente: si el monto la
     // supera, solo se registra lo necesario para pagarla por completo.
     await ajustarPagoDeTarjeta(uid, tipoFinal, datos)
@@ -554,6 +588,20 @@ export async function actualizarMovimiento(uid, movimientoId, movimientoOriginal
     }
 
     normalizarFechaFutura(datos)
+
+    // Precio automático para movimientos de activo (compra/venta/P2P)
+    // - Activo cambiado y sin precio del usuario: obtener del activo.
+    // - Activo sin cambios y sin precio del usuario: conservar el original.
+    // - Precio del usuario (válido): respetarlo siempre.
+    if (esMovimientoDeActivo(tipoFinal) && datos.activo) {
+        const activoCambio = datos.activo !== movimientoOriginal.activo
+        const precioUsuario = Number.isFinite(datos.precio) && datos.precio > 0
+        if (activoCambio && !precioUsuario) {
+            datos.precio = await _obtenerPrecioAutomatico(uid, datos.activo)
+        } else if (!activoCambio && !precioUsuario) {
+            datos.precio = movimientoOriginal.precio
+        }
+    }
 
     await ajustarPagoDeTarjeta(uid, tipoFinal, datos, movimientoOriginal)
     await validarTransferencia(uid, tipoFinal, datos)

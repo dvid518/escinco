@@ -276,35 +276,51 @@
     line-height: 1.15;
     letter-spacing: -0.04em;
     color: var(--text);
-    /* Contenedor flex en bloque: reserva altura y centra verticalmente el contenido inline */
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    /* Reservar 2 líneas (2 × 1.15 = 2.3em) para evitar salto de layout al envolver */
-    min-height: 2.3em;
+    /* Altura fija 2 líneas (2.3em). Centrado vertical con "ghost element"
+       (::before) para que 1 línea quede centrada y 2 líneas llenen el espacio
+       sin que el contenedor crezca y empuje al subtítulo/botones. */
+    height: 2.3em;
+    overflow: visible;
 }
 
-/* Texto: flujo inline natural, permite wrapping en varias líneas */
+/* Ghost element: inline-block a altura completa, centra verticalmente
+   al hermano inline-block (.home-titular-texto). */
+.home-titular::before {
+    content: "";
+    display: inline-block;
+    height: 100%;
+    vertical-align: middle;
+}
+
+/* Texto: inline-block para alinearse con el ghost element.
+   Permite wrapping (max-width) y el cursor (::after) fluye dentro. */
 .home-titular-texto {
-    display: inline;
+    display: inline-block;
+    vertical-align: middle;
+    max-width: 18ch;
+    text-align: center; /* centra las líneas cuando hace wrap */
 }
 
-/* Cursor: elemento span real, hermano inline del texto.
-   Se muestra/oculta vía clase en el texto (.home-titular-texto--cursor-activo)
-   usando selector de hermano adyacente. */
-.home-titular-cursor {
+/* Cursor: pseudo-elemento del texto, sigue al último carácter incluso en wrap. */
+.home-titular-texto::after {
+    content: "";
     display: inline-block;
     width: 3px;
-    height: 0.85em;
+    height: 1em;
     background-color: var(--text);
-    vertical-align: baseline;
+    vertical-align: text-bottom;
     margin-left: 2px;
     opacity: 0;
     animation: home-cursor-blink 1.06s steps(1) infinite;
 }
 
-.home-titular-texto--cursor-activo + .home-titular-cursor {
+.home-titular-texto--cursor-activo::after {
     opacity: 1;
+}
+
+/* Span cursor legacy en HTML: oculto (compatibilidad) */
+.home-titular-cursor {
+    display: none;
 }
 
 @keyframes home-cursor-blink {

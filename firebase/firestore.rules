@@ -266,6 +266,7 @@ service cloud.firestore {
           // (constants/tiposMovimiento.js). tests/reglas.test.mjs la compara en
           // las dos direcciones; un campo de mas o de menos rompe el create con
           // "Missing or insufficient permissions".
+          // NOTA: 'precio' eliminado - ahora se obtiene automáticamente por símbolo.
           && request.resource.data.keys().hasOnly([
             'tipo', 'cuenta', 'concepto', 'monto', 'divisa', 'fechaRealizacion',
             'fechaRegistro', 'cuentaOrigen', 'cuentaDestino', 'montoOrigen', 'montoDestino',

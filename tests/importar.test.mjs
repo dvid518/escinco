@@ -40,11 +40,13 @@ export default async function ejecutar(t = nuevoReporter("importar")) {
         t.check("tarjeta reescrita a id nuevo", d.tarjeta === "nueva-cuenta-1")
     }
 
-    // 2. id ausente del mapa no se toca (no lanza).
+    // 2. id ausente del mapa se detecta y se omite el movimiento (no queda id viejo).
     {
         const d = { cuenta: "desconocida" }
         reescribirRefCuenta(d, "cuenta", mapa)
-        t.check("id sin mapeo se conserva intacto", d.cuenta === "desconocida")
+        // reescribirRefCuenta deja el id intacto, pero importarMovimientos
+        // ahora verifica y omite el movimiento si hay refs sin mapear.
+        t.check("reescribirRefCuenta deja id sin mapear intacto (se verifica después)", d.cuenta === "desconocida")
     }
 
     // 3. Los importadores construyen y usan los mapas oldId -> newId.

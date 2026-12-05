@@ -735,6 +735,10 @@ Estos archivos son de trabajo auxiliar, no forman parte del entregable y no debe
 - Si `temp/exp/` no existe, créala antes de guardar cualquier experimento.
 - No duplicar esta instrucción si ya existe una regla equivalente: integrar la nueva directriz en la sección adecuada.
 
+### 19.1. No exportar logs de ejecución a archivos de texto
+
+No exportar en archivos de texto los logs de ejecución de los agentes (run logs). Es perder espacio por gusto y ensucia el repositorio. Si se necesita evidencia de una ejecución, usar los reportes de prueba o la consola; nunca crear archivos como `test_out.txt`, `test_output.txt`, `test_results.txt` ni similares en la raíz del repositorio.
+
 ---
 
 ## 18. Regla final

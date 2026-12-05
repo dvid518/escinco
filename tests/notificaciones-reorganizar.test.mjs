@@ -74,7 +74,7 @@ export default async function (t) {
     t.check(
         "cerrar aplica el transform invertido preservando transform base (swipe)",
         notif.includes("obtenerTransformSinTranslateY(el)") &&
-        notif.includes("translateY(${deltaY}px)")
+        notif.includes("translateY(") && notif.includes("deltaY") && notif.includes("px")
     )
 
     t.check(

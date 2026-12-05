@@ -432,6 +432,33 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
                        placeholder="Buscar en páginas, cuentas, movimientos y activos..."
                        aria-label="Buscar global" autocomplete="off">
             </div>
+            <div class="buscador-categorias" role="radiogroup" aria-label="Filtrar por categoría">
+                <button type="button" class="buscador-categoria activo" data-categoria="todos"
+                        id="buscador-chip-todos" aria-pressed="true">
+                    <span class="buscador-categoria-icono" data-tpl="chipTodos"></span>
+                    <span>Todos</span>
+                </button>
+                <button type="button" class="buscador-categoria" data-categoria="pagina"
+                        id="buscador-chip-pagina" aria-pressed="false">
+                    <span class="buscador-categoria-icono" data-tpl="chipPagina"></span>
+                    <span>Páginas</span>
+                </button>
+                <button type="button" class="buscador-categoria" data-categoria="cuenta"
+                        id="buscador-chip-cuenta" aria-pressed="false">
+                    <span class="buscador-categoria-icono" data-tpl="chipCuenta"></span>
+                    <span>Cuentas</span>
+                </button>
+                <button type="button" class="buscador-categoria" data-categoria="movimiento"
+                        id="buscador-chip-movimiento" aria-pressed="false">
+                    <span class="buscador-categoria-icono" data-tpl="chipMovimiento"></span>
+                    <span>Movimientos</span>
+                </button>
+                <button type="button" class="buscador-categoria" data-categoria="activo"
+                        id="buscador-chip-activo" aria-pressed="false">
+                    <span class="buscador-categoria-icono" data-tpl="chipActivo"></span>
+                    <span>Activos</span>
+                </button>
+            </div>
             <div class="buscador-resultados" role="listbox">
                 <p class="lista-vacia">Escribe para buscar…</p>
             </div>
@@ -1235,7 +1262,7 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
 
     <template id="tpl-form-compra">
         <form id="form-comprar" class="form-movimiento form-movimiento-grid">
-            <div class="form-group autocompletar-wrapper">
+            <div class="form-group autocompletar-wrapper span-full">
                 <label for="compra-simbolo">Símbolo del activo *</label>
                 <input type="text" id="compra-simbolo" class="form-input" placeholder="Ej: VOO, BTC, AAPL" required data-autocompletar-activo>
             </div>
@@ -1252,17 +1279,6 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
                 </select>
             </div>
             <div class="form-group">
-                <label for="compra-fuente">Precio (solo si es nuevo)</label>
-                <select id="compra-fuente" class="form-input">
-                    <option value="manual">Manual</option>
-                    <option value="api">Automático (Binance/Yahoo)</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="compra-apisimbolo">Símbolo API (solo si es nuevo)</label>
-                <input type="text" id="compra-apisimbolo" class="form-input" placeholder="Vacío = mismo símbolo">
-            </div>
-            <div class="form-group">
                 <label for="compra-cantidad">Cantidad *</label>
                 <input type="number" id="compra-cantidad" class="form-input" step="0.0001" min="0.0001" placeholder="0" required>
             </div>
@@ -1277,9 +1293,8 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
             <div class="form-group">
                 <label for="compra-cuenta">Cuenta de origen</label>
                 <select id="compra-cuenta" class="form-input">
-                    <option value="">Sin cuenta (solo posición)</option>
+                    <option value="">Sin cuenta</option>
                 </select>
-                <span class="form-hint">Opcional: sin cuenta, la posición se registra sin afectar saldos.</span>
             </div>
             <div data-tpl="fecha" data-tpl-reemplazar></div>
         </form>
@@ -1431,8 +1446,9 @@ height="0" width="0" class="iframe-ga-noscript"></iframe></noscript>
                    placeholder="Ej: VOO, BTC..." autocomplete="off" spellcheck="false"
                    data-tpl="requerido" data-tpl-attr="required">
             <datalist id="lista-activos" data-tpl="activos"></datalist>
+            <label for="campo-activo-nombre" class="form-label-bloqueado">Nombre (auto)</label>
             <input type="text" id="campo-activo-nombre" class="form-input form-input-bloqueado"
-                   placeholder="Nombre del activo" readonly tabindex="-1">
+                   placeholder="Nombre del activo" readonly tabindex="-1" aria-label="Nombre del activo (se rellena automáticamente)">
         </div>
     </template>
 

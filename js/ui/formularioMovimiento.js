@@ -315,8 +315,6 @@ function generarCampo(campo, contexto, opcional) {
             })
         case "cantidad":
             return campoNumero("cantidad", "Cantidad", "0.0001", "0.0001", "0", req, claseAncho(campo))
-        case "precio":
-            return campoNumero("precio", "Precio unitario", "0.01", "0.01", "0.00", req, claseAncho(campo))
         case "comision":
             return campoNumero("comision", "Comisión", "0.01", "0", "0.00", true, claseAncho(campo), "0")
         case "divisa":
@@ -549,7 +547,7 @@ export function vincularSelectActivo() {
             nombre.value = ""
             return
         }
-        nombre.value = activosPorSimbolo.get(simbolo) || `Nuevo activo (${simbolo})`
+        nombre.value = activosPorSimbolo.get(simbolo) || `No existe: créalo en Inversiones`
     }
 
     entrada.addEventListener("input", actualizar)

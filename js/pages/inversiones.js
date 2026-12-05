@@ -36,6 +36,7 @@ import {
     actualizarPrecioAutomatico,
     historialParaGrafico
 } from "../services/PrecioServicio.js"
+import { PrecioAutomaticoStrategy } from "../strategies/PrecioAutomaticoStrategy.js"
 import { crearGraficoEvolucionPrecio, destruirGrafico } from "../ui/graficos.js"
 import { abrirModal, estaAbierto, contenidoDesdeTemplate, contenidoDesdeFilas } from "../ui/modal.js"
 import { inicializarAutocompletarActivo } from "../ui/autocompletarActivo.js"
@@ -1344,37 +1345,6 @@ export function abrirModalCompra() {
             if (!cantidad || cantidad <= 0) { mostrarNotificacion("error", "La cantidad debe ser mayor a 0"); return false }
             if (!precio || precio <= 0) { mostrarNotificacion("error", "El precio debe ser mayor a 0"); return false }
 
-            const fuente = document.getElementById("compra-fuente")?.value || "manual"
-            const apiSimbolo = document.getElementById("compra-apisimbolo")?.value.trim().toUpperCase() || null
-
-            // Validación explícita de apiSimbolo antes de crear (feedback inmediato)
-            if (fuente === "api" && apiSimbolo) {
-                try {
-                    const { CatalogoServicio } = await import("../services/CatalogoServicio.js")
-                    const exchange = tipo === "crypto" ? "BINANCE" : "YAHOO"
-                    const detalle = await CatalogoServicio.obtenerDetalleActivo(apiSimbolo, exchange)
-                    if (!detalle) {
-                        mostrarNotificacion("error", `El símbolo "${apiSimbolo}" no existe en ${exchange === "BINANCE" ? "Binance" : "Yahoo Finance"}.`)
-                        return false
-                    }
-                    if (detalle.simbolo.toUpperCase() !== simbolo) {
-                        mostrarNotificacion("error", `El símbolo API "${apiSimbolo}" (${detalle.simbolo}) no coincide con el símbolo "${simbolo}".`)
-                        return false
-                    }
-                } catch (error) {
-                    if (error.name === "AbortError" || error.message.includes("tardó demasiado") || error.message.includes("network") || error.message.includes("Failed to fetch")) {
-                        mostrarNotificacion("error", `No se pudo verificar el símbolo en ${tipo === "crypto" ? "Binance" : "Yahoo Finance"} (problema de conexión). Intenta más tarde.`)
-                        return false
-                    }
-                    if (error.message.includes("no existe") || error.message.includes("inválido")) {
-                        mostrarNotificacion("error", error.message)
-                        return false
-                    }
-                    mostrarNotificacion("error", `Error verificando el símbolo: ${error.message}`)
-                    return false
-                }
-            }
-
             try {
                 let activo = await buscarActivoPorSimbolo(uid, simbolo)
                 if (!activo) {
@@ -1383,9 +1353,7 @@ export function abrirModalCompra() {
                         nombre,
                         simbolo,
                         tipo,
-                        ultimoPrecio: precio,
-                        fuente,
-                        apiSimbolo
+                        ultimoPrecio: precio
                     })
                     activo = await buscarActivoPorSimbolo(uid, simbolo)
                 }
@@ -1423,25 +1391,39 @@ export function abrirModalCompra() {
             inputSimbolo.dataset.autocompletarIniciado = "1"
             autocompleteApi = inicializarAutocompletarActivo(inputSimbolo, {
                 tipo: "todos",
-                onSeleccion: (activo) => {
+                onSeleccion: async (activo) => {
                     simboloSeleccionadoViaAutocomplete = activo.simbolo
 
-                    // Rellenar campos automáticamente
+                    // Rellenar campos automáticamente (bloqueados: vienen de la API)
                     const nombreInput = document.getElementById("compra-nombre")
                     const tipoSelect = document.getElementById("compra-tipo")
-                    const fuenteSelect = document.getElementById("compra-fuente")
-                    const apiSimboloInput = document.getElementById("compra-apisimbolo")
 
-                    if (nombreInput && !nombreInput.value) nombreInput.value = activo.nombre
-                    if (tipoSelect) tipoSelect.value = activo.tipo
-                    if (fuenteSelect) fuenteSelect.value = "api"
-                    if (apiSimboloInput && !apiSimboloInput.value) apiSimboloInput.value = activo.apiSimbolo ?? ""
+                    if (nombreInput && !nombreInput.value) {
+                        nombreInput.value = activo.nombre
+                        nombreInput.readOnly = true
+                        nombreInput.classList.add("form-input-bloqueado")
+                    }
+                    if (tipoSelect) {
+                        tipoSelect.value = activo.tipo
+                        tipoSelect.disabled = true
+                    }
+
+                    // Sugerir precio actual del activo desde la API (editable por el usuario)
+                    try {
+                        const precioActual = await PrecioAutomaticoStrategy.obtenerPrecio({
+                            simbolo: activo.simbolo,
+                            tipo: activo.tipo,
+                            apiSimbolo: activo.apiSimbolo
+                        })
+                        const precioInput = document.getElementById("compra-precio")
+                        if (precioInput) precioInput.value = precioActual
+                    } catch {
+                        // Sin precio disponible: se deja vacío y el usuario lo escribe
+                    }
 
                     // Disparar evento input para que reaccionen listeners
                     nombreInput?.dispatchEvent(new Event("input", { bubbles: true }))
                     tipoSelect?.dispatchEvent(new Event("change", { bubbles: true }))
-                    fuenteSelect?.dispatchEvent(new Event("change", { bubbles: true }))
-                    apiSimboloInput?.dispatchEvent(new Event("input", { bubbles: true }))
                 }
             })
 
@@ -1453,18 +1435,21 @@ export function abrirModalCompra() {
                     simboloSeleccionadoViaAutocomplete = ""
                     const nombreInput = document.getElementById("compra-nombre")
                     const tipoSelect = document.getElementById("compra-tipo")
-                    const fuenteSelect = document.getElementById("compra-fuente")
-                    const apiSimboloInput = document.getElementById("compra-apisimbolo")
 
-                    if (nombreInput) nombreInput.value = ""
-                    if (tipoSelect) tipoSelect.value = "accion"
-                    if (fuenteSelect) fuenteSelect.value = "manual"
-                    if (apiSimboloInput) apiSimboloInput.value = ""
+                    if (nombreInput) {
+                        nombreInput.value = ""
+                        nombreInput.readOnly = false
+                        nombreInput.classList.remove("form-input-bloqueado")
+                    }
+                    if (tipoSelect) {
+                        tipoSelect.value = "accion"
+                        tipoSelect.disabled = false
+                    }
+                    const precioInput = document.getElementById("compra-precio")
+                    if (precioInput) precioInput.value = ""
 
                     nombreInput?.dispatchEvent(new Event("input", { bubbles: true }))
                     tipoSelect?.dispatchEvent(new Event("change", { bubbles: true }))
-                    fuenteSelect?.dispatchEvent(new Event("change", { bubbles: true }))
-                    apiSimboloInput?.dispatchEvent(new Event("input", { bubbles: true }))
                 }
             })
         }
@@ -1540,6 +1525,17 @@ export function abrirModalVenta() {
     // El nombre del activo es del usuario: las opciones se construyen con
     // createElement y textContent, nunca con innerHTML.
     llenarSelectPosiciones(modal.querySelector("#venta-posicion"), posiciones)
+
+    const posicionSelect = modal.querySelector("#venta-posicion")
+    const precioInput = modal.querySelector("#venta-precio")
+    if (posicionSelect && precioInput) {
+        posicionSelect.addEventListener("change", () => {
+            const posicion = posiciones.find(p => p.id === posicionSelect.value)
+            if (posicion?.activo?.ultimoPrecio) {
+                precioInput.value = posicion.activo.ultimoPrecio
+            }
+        })
+    }
 
     setTimeout(() => cargarCuentasEnSelect("venta-cuenta"), 200)
 }

@@ -76,7 +76,7 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
     {
         let notificado = false
         await cargarFuncion(src, "desvincularMovimiento", {
-            actualizarMovimientoDoc: async (u, id, datos) => { /* no se llama */ },
+            actualizarMovimientoDoc: async (_u, _id, _datos) => { /* no se llama */ },
             notificarMovimientosActualizados: () => { notificado = true }
         })(UID, "m1")
         t.check("desvincularMovimiento: NO quita el favoritoId del movimiento (se conserva para recuperación)", notificado === true)
@@ -119,8 +119,8 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
                     registrarMovimiento: async () => "m",
                     rastrearEvento: () => {},
                     ejecucionesEnCurso: new Set(),
-                    _bloquearEjecucionFavorito: (id) => {},
-                    _liberarEjecucionFavorito: (id) => {},
+                    _bloquearEjecucionFavorito: (_id) => {},
+                    _liberarEjecucionFavorito: (_id) => {},
                     estaEjecutandoFavorito: () => false
                 })(UID, { tipo: "transferencia", cuenta: "c1", monto: 50 })
             } catch { lanzo = true }
@@ -144,7 +144,7 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
         let cambios = null
         let notificado = false
         const resultado = await cargarFuncion(src, "editarPlantillaFavorito", deps({
-            actualizarFavorito: async (u, id, c) => { cambios = { u, id, c } },
+            actualizarFavorito: async (_u, _id, c) => { cambios = { u: _u, id: _id, c } },
             notificarMovimientosActualizados: () => { notificado = true }
         }))(UID, FAV, {
             nombre: "Café de la esquina",
@@ -170,21 +170,21 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
             // Sin nombre propio, el de la tarjeta se deriva igual que al crearla.
             let c = null
             await cargarFuncion(src, "editarPlantillaFavorito", deps({
-                actualizarFavorito: async (u, id, x) => { c = x }
+                actualizarFavorito: async (_u, _id, x) => { c = x }
             }))(UID, FAV, { nombre: "   ", cuenta: "c1", monto: 5, divisa: "pen", concepto: "café", etiquetas: [] })
             t.check("editarPlantillaFavorito: nombre vacío → cae al concepto", c.nombre === "café", c.nombre)
         }
         {
             let c = null
             await cargarFuncion(src, "editarPlantillaFavorito", deps({
-                actualizarFavorito: async (u, id, x) => { c = x }
+                actualizarFavorito: async (_u, _id, x) => { c = x }
             }))(UID, FAV, { nombre: "", cuenta: "c1", monto: 5, divisa: "pen", concepto: "", etiquetas: [] })
             t.check("editarPlantillaFavorito: sin nombre ni concepto → tipo y cuenta", c.nombre === "gasto en c1", c.nombre)
         }
         {
             let c = null
             await cargarFuncion(src, "editarPlantillaFavorito", deps({
-                actualizarFavorito: async (u, id, x) => { c = x }
+                actualizarFavorito: async (_u, _id, x) => { c = x }
             }))(UID, FAV, { nombre: "x".repeat(80), cuenta: "c1", monto: 5, divisa: "pen", concepto: "", etiquetas: [] })
             t.check("editarPlantillaFavorito: recorta el nombre al límite de las rules", c.nombre.length === 40, String(c.nombre.length))
         }
@@ -247,7 +247,7 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
         const parcheados = []
         const lote = {
             delete: (ref) => { borradoId = ref },
-            update: (ref, datos) => { /* no se llama para favoritoId */ },
+            update: (_ref, _datos) => { /* no se llama para favoritoId */ },
             commit: async () => { loteCommit = true }
         }
 
@@ -275,12 +275,12 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
         t.check("eliminarFavoritoConDesvinculacion: devuelve cantidad de vinculados", vinculados === 2)
 
         {
-            let devuelto = await cargarFuncion(src, "eliminarFavoritoConDesvinculacion", {
+            const devuelto = await cargarFuncion(src, "eliminarFavoritoConDesvinculacion", {
                 obtenerFavorito: async () => null,
                 obtenerMovimientos: async () => [],
                 doc: (...partes) => partes.slice(1).join("/"),
                 writeBatch: () => ({ delete() {}, update() {}, commit: async () => {} }),
-                cacheCapa: { parchear: (uid, clave, fn) => fn([]) },
+                cacheCapa: { parchear: (_uid, _clave, fn) => fn([]) },
                 notificarMovimientosActualizados: () => {}
             })(UID, "fav-inexistente")
             t.check("eliminarFavoritoConDesvinculacion: documento inexistente no lanza (idempotente)", devuelto === 0)
@@ -295,11 +295,11 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
                 db: {},
                 doc: (...partes) => partes.slice(1).join("/"),
                 writeBatch: () => ({
-                    delete: (ref) => { deleteLlamado = true },
-                    update: (ref, datos) => {},
+                    delete: (_ref) => { deleteLlamado = true },
+                    update: (_ref, _datos) => {},
                     commit: async () => { commitLlamado = true }
                 }),
-                cacheCapa: { parchear: (uid, clave, fn) => fn([]) },
+                cacheCapa: { parchear: (_uid, _clave, fn) => fn([]) },
                 notificarMovimientosActualizados: () => {}
             })(UID, "fav-antiguo")
             t.check("eliminarFavoritoConDesvinculacion: elimina documento existente", deleteLlamado === true)
@@ -315,17 +315,17 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
         const favoritoRecuperado = await cargarFuncion(src, "recuperarFavoritoConId", {
             db: {},
             doc: (...partes) => partes.slice(1).join("/"),
-            runTransaction: async (db, fn) => {
+            runTransaction: async (_db, fn) => {
                 commitTx = true
                 const tx = {
-                    get: async (ref) => ({ exists: () => false }),
-                    set: (ref, data) => { creado = { ref, data } }
+                    get: async (_ref) => ({ exists: () => false }),
+                    set: (_ref, data) => { creado = { ref: _ref, data } }
                 }
                 return await fn(tx)
             },
             serverTimestamp: () => ({ __serverTimestamp: true }),
             cacheCapa: {
-                invalidarPrefijo: (uid, clave) => {}
+                invalidarPrefijo: (_uid, _clave) => {}
             },
             notificarMovimientosActualizados: () => {}
         })(UID, "fav-historico", {
@@ -340,21 +340,22 @@ export default async function ejecutar(t = nuevoReporter("favoritoServicio")) {
         t.check("recuperarFavoritoConId: usa transacción", commitTx === true)
 
         // Idempotente: si ya existe, devuelve el existente
-        let existente = null, commitTx2 = false
+        const _existente = null
+        let _commitTx2 = false
         const favoritoExistente = await cargarFuncion(src, "recuperarFavoritoConId", {
             db: {},
             doc: (...partes) => partes.slice(1).join("/"),
-            runTransaction: async (db, fn) => {
-                commitTx2 = true
+            runTransaction: async (_db, fn) => {
+                _commitTx2 = true
                 const tx = {
-                    get: async (ref) => ({ exists: () => true, data: () => ({ nombre: "Existente" }) }),
-                    set: (ref, data) => {}
+                    get: async (_ref) => ({ exists: () => true, data: () => ({ nombre: "Existente" }) }),
+                    set: (_ref, _data) => {}
                 }
                 return await fn(tx)
             },
             serverTimestamp: () => ({ __serverTimestamp: true }),
             cacheCapa: {
-                invalidarPrefijo: (uid, clave) => {}
+                invalidarPrefijo: (_uid, _clave) => {}
             },
             notificarMovimientosActualizados: () => {}
         })(UID, "fav-existente", { tipo: "gasto", cuenta: "c1", monto: 50 })

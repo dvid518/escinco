@@ -12,6 +12,10 @@ const MIN_QUERY_LEN = 2
 
 const instanciasActivas = new WeakMap()
 
+// Caché de resultados de búsqueda por query (evita llamar a la API dos veces
+// con el mismo texto: el usuario borra, vuelve a escribir, etc.).
+const cacheBusquedas = new Map()
+
 /**
  * Inicializa un input con autocompletado de activos.
  * @param {HTMLInputElement} input
@@ -197,6 +201,14 @@ export function inicializarAutocompletarActivo(input, opciones = {}) {
             dropdown.hidden = false
             estaAbierto = true
 
+            const clave = query.trim().toLowerCase()
+            const cached = cacheBusquedas.get(clave)
+            if (cached) {
+                if (controladorAbort.signal.aborted || requestId !== busquedaId) return
+                renderResultados(cached, requestId)
+                return
+            }
+
             // Pasar signal a buscarActivos si lo soporta, sino manejar abort manualmente
             const resultados = await buscarActivos(query, tipo, controladorAbort.signal)
             
@@ -204,6 +216,8 @@ export function inicializarAutocompletarActivo(input, opciones = {}) {
             if (controladorAbort.signal.aborted || requestId !== busquedaId) return
             
             renderResultados(resultados, requestId)
+            // Guardar en caché (incluido 0 resultados) para no repetir la llamada
+            cacheBusquedas.set(clave, resultados)
         } catch (error) {
             // Ignorar errores de abort
             if (error.name === "AbortError" || requestId !== busquedaId) return

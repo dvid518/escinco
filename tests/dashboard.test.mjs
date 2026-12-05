@@ -1740,11 +1740,12 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         SRC.includes('"presupuestos":')
     )
 
-    // E2B.6: altoMax por tarjeta respeta la matriz aprobada (PO 2025-11-25).
-    // Solo 3 tarjetas con altoMax 3: distribucion, distribucion-activos, patrimonio-divisa.
+    // E2B.6: altoMax por tarjeta respeta la matriz H2 (PO 2025-11-25).
+    // 9 tarjetas con altoMax 3: distribucion, distribucion-activos, movimientos,
+    // metas, pendientes, favoritos, presupuestos, patrimonio-divisa, programados.
     t.check(
-        "E2B.6 solo 3 tarjetas con altoMax 3",
-        (textoDim.match(/altoMax:\s*3/g) || []).length === 3
+        "E2B.6 nueve tarjetas con altoMax 3",
+        (textoDim.match(/altoMax:\s*3/g) || []).length === 9
     )
     t.check(
         "E2B.6 distribucion altoMax 3",
@@ -2105,17 +2106,16 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         pat2
     )
 
-    ctxV.cardsDimensionesDashboard = { "patrimonio-divisa": { columnas: 1, filas: 1 } }
-    const pv1 = ctxV.GENERADORES_CARD["patrimonio-divisa"]()
+    // patrimonio-divisa tiene altoMin: 2, así que 1x1 no existe.
+    // 1x2 (filas=2): solo lista. 1x3 (filas=3): dona + lista.
     ctxV.cardsDimensionesDashboard = { "patrimonio-divisa": { columnas: 1, filas: 2 } }
     const pv2 = ctxV.GENERADORES_CARD["patrimonio-divisa"]()
     ctxV.cardsDimensionesDashboard = { "patrimonio-divisa": { columnas: 1, filas: 3 } }
     const pv3 = ctxV.GENERADORES_CARD["patrimonio-divisa"]()
     t.check(
-        "E8.4 Patrimonio por divisa reserva dona y lista en cualquier alto",
-        [pv1, pv2, pv3].every(pv =>
-            pv.includes("patrimonio-divisa-dona-placeholder") && pv.includes('id="patrimonio-divisa-lista"')
-        )
+        "E8.4 Patrimonio por divisa 1x2 solo lista, 1x3 dona + lista",
+        !pv2.includes("patrimonio-divisa-dona-placeholder") && pv2.includes('id="patrimonio-divisa-lista"') &&
+        pv3.includes("patrimonio-divisa-dona-placeholder") && pv3.includes('id="patrimonio-divisa-lista"')
     )
 
     // Rollback visual (Etapa 8): Cuentas vuelve al marcado de b00ba4, una
@@ -2278,10 +2278,14 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     ctxV.actualizarDistribucionActivos()
     const act2 = valoresRenderizados("distribucion-activos-lista")
     t.check(
-        "E8.5 Distribución por activo 1x2 muestra 5 tipos en orden fijo",
-        act2.length === 5 && act2[0].valores.etiqueta === "Cripto" &&
-        act2[0].valores.porcentaje === "70%",
-        JSON.stringify(act2)
+        "E8.5 Distribución por activo 1x2 muestra 5 tipos en orden fijo (accion, etf, crypto, bono, otros)",
+        act2.length === 5 &&
+        act2[0].valores.etiqueta === "Acciones" &&
+        act2[1].valores.etiqueta === "ETF" &&
+        act2[2].valores.etiqueta === "Cripto" &&
+        act2[3].valores.etiqueta === "Bono" &&
+        act2[4].valores.etiqueta === "Otros",
+        JSON.stringify(act2.map(a => a.valores.etiqueta))
     )
 
     ctxV.cardsDimensionesDashboard = { "distribucion-activos": { columnas: 1, filas: 3 } }
@@ -2297,30 +2301,32 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
         })
     )
 
-    ctxV.cardsDimensionesDashboard = { "patrimonio-divisa": { columnas: 1, filas: 1 } }
+    // patrimonio-divisa tiene altoMin: 2, así que 1x1 no existe.
+    // 1x2 (filas=2): lista con todas las divisas con historial (3), sin dona.
+    ctxV.cardsDimensionesDashboard = { "patrimonio-divisa": { columnas: 1, filas: 2 } }
     ctxV.__els = {}
     ctxV.__donaLlamada = false
-    ctxV.patrimonioStats = { porDivisa: { pen: 100, usd: 400 } }
-    ctxV.actualizarPatrimonioDivisa()
-    const pdiv1 = valoresRenderizados("patrimonio-divisa-lista")
+    ctxV.patrimonioStats = { porDivisa: { pen: 100, usd: 400, eur: 50 } }
+    await ctxV.actualizarPatrimonioDivisa()
+    const pdiv2 = valoresRenderizados("patrimonio-divisa-lista")
     t.check(
-        "E8.6 Patrimonio por divisa 1x1 muestra la divisa con más peso",
-        pdiv1.length === 1 && pdiv1[0].valores.etiqueta === "USD" &&
-        pdiv1[0].valores.porcentaje === "80%",
-        JSON.stringify(pdiv1)
-    )
-    t.check(
-        "E8.6 Patrimonio por divisa 1x1 no dibuja dona",
-        ctxV.__donaLlamada === false
+        "E8.6 Patrimonio por divisa 1x2 lista 3 divisas (PEN, USD, EUR) sin dona",
+        pdiv2.length === 3 &&
+        pdiv2[0].valores.etiqueta === "PEN" &&
+        pdiv2[1].valores.etiqueta === "USD" &&
+        pdiv2[2].valores.etiqueta === "EUR" &&
+        ctxV.__donaLlamada === false,
+        JSON.stringify({ items: pdiv2.length, dona: ctxV.__donaLlamada, etiquetas: pdiv2.map(item => item.valores.etiqueta) })
     )
 
+    // 1x3 (filas=3): lista con 3 divisas + dona
     ctxV.cardsDimensionesDashboard = { "patrimonio-divisa": { columnas: 1, filas: 3 } }
     ctxV.__els = {}
     ctxV.__donaLlamada = false
-    ctxV.actualizarPatrimonioDivisa()
+    await ctxV.actualizarPatrimonioDivisa()
     t.check(
-        "E8.6 Patrimonio por divisa 1x3 lista todas las divisas y dibuja dona",
-        valoresRenderizados("patrimonio-divisa-lista").length === 2 && ctxV.__donaLlamada === true,
+        "E8.6 Patrimonio por divisa 1x3 lista 3 divisas y dibuja dona",
+        valoresRenderizados("patrimonio-divisa-lista").length === 3 && ctxV.__donaLlamada === true,
         JSON.stringify({
             items: valoresRenderizados("patrimonio-divisa-lista").length,
             dona: ctxV.__donaLlamada
@@ -2434,7 +2440,6 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
 
     // E8.A: Metas muestra badge con cantidad, sin botón "Nueva"
     {
-        const htmlMetas = ctxV.generarCardMetrica("metas", "Metas de ahorro", null, "metas-valor", "metas-detalle")
         // El generador real de metas está en GENERADORES_CARD.metas, no en generarCardMetrica
         // Verificar que no hay botón "Nueva" en el generador real
         const iMetasGen = SRC.indexOf('"metas": () =>')
@@ -2516,9 +2521,9 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
             "balance-periodo": "periodo-flujo-balance"
         }
         for (const [id, toggleId] of Object.entries(expectedIds)) {
-            const iGen = SRC.indexOf(`"${id}": () =>`)
-            const finGen = SRC.indexOf("};", iGen) + 2
-            const gen = SRC.slice(iGen, finGen)
+            const idxGen = SRC.indexOf(`"${id}": () =>`)
+            const finGen = SRC.indexOf("};", idxGen) + 2
+            const gen = SRC.slice(idxGen, finGen)
             t.check(
                 `E8.C ${id} incluye toggle-group #${toggleId}`,
                 gen.includes(`id="${toggleId}"`) && gen.includes("toggle-group") && gen.includes("data-periodo-flujo")
@@ -2527,15 +2532,14 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
 
         // Verificar que configurarPeriodoFlujoDashboard busca los 3 contenedores
         const iConfig = SRC.indexOf("function configurarPeriodoFlujoDashboard")
-        const finConfig = SRC.indexOf("}", iConfig)
         // Buscar el cierre de la función (el último } antes de la siguiente function)
-        let nivel = 0
+        let lvl = 0
         let finReal = iConfig
         for (let k = iConfig; k < SRC.length; k++) {
-            if (SRC[k] === "{") nivel++
+            if (SRC[k] === "{") lvl++
             else if (SRC[k] === "}") {
-                nivel--
-                if (nivel === 0) { finReal = k + 1; break }
+                lvl--
+                if (lvl === 0) { finReal = k + 1; break }
             }
         }
         const configFn = SRC.slice(iConfig, finReal)
@@ -2555,36 +2559,34 @@ export default async function ejecutar(t = nuevoReporter("card-001")) {
     }
 
     // E8.D: flujo-caja eliminada completamente
-    {
-        t.check(
-            "E8.D GENERADORES_CARD no tiene flujo-caja",
-            !SRC.includes('"flujo-caja":')
-        )
-        t.check(
-            "E8.D VALORES_DASHBOARD no tiene flujo-caja-valor",
-            !SRC.includes('"flujo-caja-valor"')
-        )
-        t.check(
-            "E8.D DETALLES_DASHBOARD no tiene flujo-caja-detalle",
-            !SRC.includes('"flujo-caja-detalle"')
-        )
-        t.check(
-            "E8.D actualizarUI no llama actualizarFlujoCaja",
-            !SRC.includes("actualizarFlujoCaja()")
-        )
-        t.check(
-            "E8.D refrescarValoresDashboard no llama actualizarFlujoCaja",
-            !SRC.includes("actualizarFlujoCaja()") // ya verificado arriba
-        )
-        t.check(
-            "E8.D configurarCardsNavegacion no navega card-flujo-caja",
-            !SRC.includes('bindNavegacion("card-flujo-caja"')
-        )
-        t.check(
-            "E8.D función actualizarFlujoCaja eliminada",
-            !SRC.includes("function actualizarFlujoCaja")
-        )
-    }
+    t.check(
+        "E8.D GENERADORES_CARD no tiene flujo-caja",
+        !SRC.includes('"flujo-caja":')
+    )
+    t.check(
+        "E8.D VALORES_DASHBOARD no tiene flujo-caja-valor",
+        !SRC.includes('"flujo-caja-valor"')
+    )
+    t.check(
+        "E8.D DETALLES_DASHBOARD no tiene flujo-caja-detalle",
+        !SRC.includes('"flujo-caja-detalle"')
+    )
+    t.check(
+        "E8.D actualizarUI no llama actualizarFlujoCaja",
+        !SRC.includes("actualizarFlujoCaja()")
+    )
+    t.check(
+        "E8.D refrescarValoresDashboard no llama actualizarFlujoCaja",
+        !SRC.includes("actualizarFlujoCaja()") // ya verificado arriba
+    )
+    t.check(
+        "E8.D configurarCardsNavegacion no navega card-flujo-caja",
+        !SRC.includes('bindNavegacion("card-flujo-caja"')
+    )
+    t.check(
+        "E8.D función actualizarFlujoCaja eliminada",
+        !SRC.includes("function actualizarFlujoCaja")
+    )
 
     return t
 }

@@ -368,6 +368,7 @@ async function importarMovimientos(uid, movimientos, resultado, cuentaIdMap) {
     if (!movimientos || movimientos.length === 0) return
 
     const CAMPOS_FECHA = ["fechaRegistro"]
+    const CAMPOS_CUENTA = ["cuenta", "cuentaOrigen", "cuentaDestino", "tarjeta"]
 
     for (const movimiento of movimientos) {
         try {
@@ -379,6 +380,22 @@ async function importarMovimientos(uid, movimientos, resultado, cuentaIdMap) {
             reescribirRefCuenta(datos, "cuentaOrigen", cuentaIdMap)
             reescribirRefCuenta(datos, "cuentaDestino", cuentaIdMap)
             reescribirRefCuenta(datos, "tarjeta", cuentaIdMap)
+
+            // Verificar que todas las referencias a cuentas se pudieron remapear.
+            // Si alguna referencia quedó con un id viejo (no está en el mapa),
+            // la cuenta no se importó (p.ej. familia >250, error validación, archivada).
+            // En ese caso, saltamos el movimiento con error claro en lugar de
+            // intentar escribirlo y fallar con error de permisos críptico.
+            const refsInvalidas = CAMPOS_CUENTA.filter(campo =>
+                datos[campo] && !cuentaIdMap.has(datos[campo])
+            )
+            if (refsInvalidas.length > 0) {
+                const detalle = movimiento.concepto ? ` ${movimiento.concepto}` : ""
+                resultado.errores.push(
+                    `Movimiento${detalle}: cuentas no importadas (${refsInvalidas.join(", ")}), omitido`
+                )
+                continue
+            }
 
             const referencia = collection(db, "usuarios", uid, "movimientos")
             await addDoc(referencia, {

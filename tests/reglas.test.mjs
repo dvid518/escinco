@@ -214,7 +214,7 @@ export default async function ejecutar(t = nuevoReporter("reglas")) {
         for (const f of cfg.camposObligatorios || []) deLaApp.add(f)
         for (const f of cfg.camposOpcionales || []) deLaApp.add(f)
     }
-    const comunes = ["tipo", "divisa", "fechaRegistro", "metaId", "etiquetas", "favoritoId"]
+    const comunes = ["tipo", "divisa", "fechaRegistro", "metaId", "etiquetas", "favoritoId", "precio"]
     const faltanEnReglas = [...deLaApp].filter(f => !hasOnlyMov.includes(f))
     t.check("todo campo de CONFIG_MOVIMIENTOS está en el hasOnly de movimientos (DEUDA-013)", faltanEnReglas.length === 0, faltanEnReglas.join(", "))
 

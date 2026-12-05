@@ -372,17 +372,18 @@
 }
 
 /* Campo informativo no editable (p. ej. el nombre del activo, que se deriva
-   del símbolo): se muestra atenuado y con cursor por defecto. */
+   del símbolo): se muestra con el mismo fondo que un input normal para que
+   se lea bien, pero sin poder editarlo. */
 .form-group .form-input-bloqueado {
-    background: var(--backgroundAlt);
-    color: var(--textSecondary);
-    border-style: dashed;
+    background: var(--surface);
+    color: var(--text);
+    border-style: solid;
     cursor: default;
 }
 
 .form-group .form-input-bloqueado:hover {
     border-color: var(--border);
-    background-color: var(--backgroundAlt);
+    background-color: var(--surface);
 }
 
 .form-group .form-textarea {
@@ -406,6 +407,15 @@
     opacity: 0.7;
 }
 
+/* Label para campos bloqueados/auto (p.ej. nombre del activo derivado del símbolo) */
+.form-group .form-label-bloqueado {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--textSecondary);
+    opacity: 0.7;
+    margin-top: 4px;
+}
+
 /* Símbolo de divisa junto al label Monto */
 .simbolo-divisa {
     color: inherit;
@@ -423,7 +433,25 @@
     width: 100%;
     box-sizing: border-box;
     -webkit-box-sizing: border-box;
-    padding-right: 46px;
+    padding: 10px 46px 10px 14px;
+    border-radius: 40px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--font-primary);
+    font-size: 14px;
+    outline: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.campo-fecha input[type="date"]:hover {
+    border-color: var(--text);
+    background-color: var(--lightHover);
+}
+
+.campo-fecha input[type="date"]::placeholder {
+    color: var(--textSecondary);
+    opacity: 0.5;
 }
 
 /* Oculta el icono nativo del navegador para que quede el botón personalizado */

@@ -74,7 +74,7 @@ function crearContexto(opciones = {}) {
         // implementación real pinta desde favoritosCache cuando recibe
         // `{ desdeCache: true }`; aquí se respeta esa caché para poder verificar
         // el estado optimista y el rollback selectivo.
-        renderFavoritos: async (_uid, opciones = {}) => { llamadas.render.push(opciones) },
+        renderFavoritos: async (_uid, _opciones = {}) => { llamadas.render.push(_opciones) },
         cacheCapa: { invalidarPrefijo: () => {} },
         mostrarNotificacion: () => {},
         document: {

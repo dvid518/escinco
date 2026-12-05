@@ -183,12 +183,10 @@ export default async function ejecutar(t) {
     // ------------------------------------------------------------------
     // E) El clic simple abre el modal; el doble clic ya no existe
     // ------------------------------------------------------------------
-    {
-        t.check("E1 el clic simple de la tarjeta abre el modal",
-            /await abrirModalFavorito\(id\)/.test(srcMov))
-        t.check("E2 no queda el temporizador del doble clic",
-            !/favoritoClickTimer/.test(srcMov))
-        t.check("E3 la tarjeta no abre el formulario de movimiento",
-            !/abrirFormularioConFavorito/.test(srcMov))
-    }
+    t.check("E1 el clic simple de la tarjeta abre el modal",
+        /await abrirModalFavorito\(id\)/.test(srcMov))
+    t.check("E2 no queda el temporizador del doble clic",
+        !/favoritoClickTimer/.test(srcMov))
+    t.check("E3 la tarjeta no abre el formulario de movimiento",
+        !/abrirFormularioConFavorito/.test(srcMov))
 }

@@ -10,7 +10,6 @@ const srcLastbar = leer("js/core/lastbar.js")
 const srcMov = leer("js/pages/movimientos.js")
 const srcServicio = leer("js/services/FavoritoServicio.js")
 const srcModal = leer("js/ui/modal.js")
-const srcCore = leer("js/core/supresorClick.js")
 
 // ── Doble de la lastbar ────────────────────────────────────────────────────
 function crearLastbarFalsa(seleccionados = new Set(), favs = []) {

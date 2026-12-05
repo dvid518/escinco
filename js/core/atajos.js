@@ -62,6 +62,9 @@ export async function abrirBuscadorGlobal() {
 
     let indice = 0
     let resultados = []
+    let todosResultados = []
+    let filtroCategoria = "todos"
+    let textoActual = ""
 
     function navegarA(resultado) {
         const path = resultado?.navega
@@ -79,8 +82,13 @@ export async function abrirBuscadorGlobal() {
 
     function renderResultados() {
         if (resultados.length === 0) {
-            const fragmento = contenidoDesdeTemplate("tpl-buscador-resultado-vacio")
-            resultadosContainer.replaceChildren(fragmento.firstElementChild)
+            if (textoActual.trim() === "") {
+                restaurarMensajeInicial()
+            } else {
+                const fragmento = contenidoDesdeTemplate("tpl-buscador-resultado-vacio")
+                resultadosContainer.replaceChildren(fragmento.firstElementChild)
+            }
+            renderCategorias()
             return
         }
 
@@ -111,15 +119,40 @@ export async function abrirBuscadorGlobal() {
                 actualizarSeleccion()
             })
         })
+        renderCategorias()
+    }
+
+    function aplicarFiltro() {
+        resultados = filtroCategoria === "todos"
+            ? [...todosResultados]
+            : todosResultados.filter(r => r.tipo === filtroCategoria)
+        indice = 0
+        renderResultados()
+    }
+
+    function renderCategorias() {
+        modalEl.querySelectorAll(".buscador-categoria").forEach(chip => {
+            const activo = chip.dataset.categoria === filtroCategoria
+            chip.classList.toggle("activo", activo)
+            chip.setAttribute("aria-pressed", activo)
+        })
+    }
+
+    function restaurarMensajeInicial() {
+        const p = document.createElement("p")
+        p.className = "lista-vacia"
+        p.textContent = "Escribe para buscar…"
+        resultadosContainer.replaceChildren(p)
+        renderCategorias()
     }
 
     async function buscar(texto) {
+        textoActual = texto
         const resultadosFin = []
 
         if (!texto) {
-            resultados = []
-            indice = 0
-            renderResultados()
+            todosResultados = []
+            aplicarFiltro()
             return
         }
 
@@ -183,15 +216,34 @@ export async function abrirBuscadorGlobal() {
     modalEl = abrirModal({
         titulo: "Buscar",
         contenido: contenidoDesdeTemplate("tpl-buscador-global", {
-            html: { icono: icono("eye", 20) }
+            html: {
+                icono: icono("eye", 20),
+                chipTodos: icono("list", 16),
+                chipPagina: icono("home", 16),
+                chipCuenta: icono("wallet", 16),
+                chipMovimiento: icono("arrow-left-right", 16),
+                chipActivo: icono("bitcoin", 16)
+            }
         }),
-        variante: "narrow",
+        variante: "form",
         cancelText: null,
         confirmText: null
     })
 
     const input = modalEl.querySelector("#buscador-input")
     resultadosContainer = modalEl.querySelector(".buscador-resultados")
+
+    // Filtro por categoría: los chips cambian el filtro sobre el mismo texto.
+    modalEl.querySelectorAll(".buscador-categoria").forEach(chip => {
+        chip.addEventListener("click", () => {
+            if (chip.dataset.categoria === filtroCategoria) return
+            filtroCategoria = chip.dataset.categoria
+            aplicarFiltro()
+            input.focus()
+        })
+    })
+
+    renderCategorias()
 
     input.addEventListener("input", () => buscar(input.value.trim().toLowerCase()))
 

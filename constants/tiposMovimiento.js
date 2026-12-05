@@ -71,7 +71,6 @@ export const CONFIG_MOVIMIENTOS = {
         camposObligatorios: [
             "activo",
             "cantidad",
-            "precio",
             "fechaRealizacion"
         ],
         camposOpcionales: [
@@ -85,7 +84,6 @@ export const CONFIG_MOVIMIENTOS = {
         camposObligatorios: [
             "activo",
             "cantidad",
-            "precio",
             "fechaRealizacion"
         ],
         camposOpcionales: [
@@ -100,7 +98,6 @@ export const CONFIG_MOVIMIENTOS = {
             "activo",
             "cuenta",
             "cantidad",
-            "precio",
             "fechaRealizacion"
         ],
         camposOpcionales: [
@@ -117,7 +114,6 @@ export const CONFIG_MOVIMIENTOS = {
             "activo",
             "cuenta",
             "cantidad",
-            "precio",
             "fechaRealizacion"
         ],
         camposOpcionales: [

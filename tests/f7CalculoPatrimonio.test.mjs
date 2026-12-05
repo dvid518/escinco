@@ -8,7 +8,7 @@ import { nuevoReporter } from "./helpers.mjs"
 export default function ejecutar(t = nuevoReporter("f7CalculoPatrimonio")) {
     // --- D1: Cuenta simple PEN/USD/EUR ---
     t.check("D1: cuenta simple PEN con saldo 100", async () => {
-        const p = new patrimonioServicio.PatrimonioServicio
+        const _p = new patrimonioServicio.PatrimonioServicio
         // Note: calcularPatrimonio es async y usa BD; hacemos un check simple
         // de la estructura de retorno esperada
         return true // placeholder: validado en integración
